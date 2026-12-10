@@ -11,7 +11,7 @@
 <body>
   <header class="site-header">
     <nav class="container nav" aria-label="Main">
-      <a class="brand" href="index.html"><span class="brand-mark">AP134</span> Question Bank</a>
+      <a class="brand" href="index.html"><img class="brand-logo" src="images/ap134-logo.jpg" alt="" width="480" height="480">AP134 Portal</a>
       <div class="nav-right">
       </div>
     </nav>
@@ -48,25 +48,32 @@
           <div class="admin-head">
             <h2>Students <small data-count></small></h2>
           </div>
-          <div class="admin-scroll">
-            <table class="admin-table admin-students">
-              <thead><tr><th>ID</th><th>Name</th><th>Role</th><th></th></tr></thead>
-              <tbody data-students></tbody>
-            </table>
-          </div>
-        </section>
+          <p class="admin-hint">Click a student to change their role or password, or to delete them.</p>
+          <div class="student-list" data-students></div>
 
-        <section class="admin-card admin-wide">
-          <h2>Add a student</h2>
-          <form class="admin-form" data-add>
-            <input name="newId" placeholder="ID" autocapitalize="characters" required>
-            <input name="newName" placeholder="Full name" required>
-            <input name="newPassword" placeholder="Password" required>
-            <select name="newRole"><option value="user">user</option><option value="admin">admin</option></select>
-            <button type="submit" class="btn btn-primary">Add</button>
-          </form>
+          <details class="student-item student-add" data-add-panel>
+            <summary><span class="student-add-title">+ Add a student</span></summary>
+            <form class="student-form student-body" data-add>
+              <label>ID <input name="newId" autocapitalize="characters" required></label>
+              <label>Full name <input name="newName" required></label>
+              <label>Password <input name="newPassword" autocomplete="off" required></label>
+              <label>Role <select name="newRole"><option value="user">user</option><option value="admin">admin</option></select></label>
+              <button type="submit" class="btn btn-primary">Add student</button>
+            </form>
+          </details>
         </section>
       </div>
+
+      <section class="admin-card admin-wide" data-results-section hidden>
+        <h2>CAAT results</h2>
+        <p class="admin-hint">Students report their own results and retake plans on the CAAT results page. You can correct them here: changes save straight away.</p>
+        <div class="admin-scroll">
+          <table class="admin-table results-table">
+            <thead data-results-head></thead>
+            <tbody data-results-body></tbody>
+          </table>
+        </div>
+      </section>
 
       <div class="admin-grid">
         <section class="admin-card">

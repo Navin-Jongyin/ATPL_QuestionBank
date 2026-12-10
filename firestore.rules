@@ -50,6 +50,24 @@ service cloud.firestore {
         && adminOp(request.resource.data.op);
     }
 
+    // CAAT exam results: qbank/<access key>/results/<student ID> holds
+    //   subjects: { "010": "pass" | "fail", ... }
+    //   plans:    { "010": { date: "2027-03-15" }, ... }  (planned retakes)
+    // Students report their own on the results page and admins can correct
+    // them; both need the access key. Without per-student logins, Firebase
+    // cannot tell students apart, so the page only ever writes the student's own.
+    function validResults(d) {
+      return d.keys().hasOnly(['subjects', 'plans', 'op'])
+        && d.subjects is map && d.subjects.size() <= 20
+        && (!('plans' in d) || (d.plans is map && d.plans.size() <= 20));
+    }
+
+    match /qbank/{key}/results/{id} {
+      allow get: if key == accessKey();
+      allow create, update: if key == accessKey() && validResults(request.resource.data);
+      allow delete: if key == accessKey() && adminOp('delete-' + id);
+    }
+
     // Admin area, only reachable with the admin key in the path: the student
     // list shown on the admin page (vault/<key>/students) and the ops above.
     match /vault/{key}/{document=**} {

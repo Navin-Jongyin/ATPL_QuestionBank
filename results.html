@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My CAAT results – AP134 Portal</title>
+  <script src="js/auth.js"></script>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/subjects.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="container nav" aria-label="Main">
+      <a class="brand" href="index.html"><img class="brand-logo" src="images/ap134-logo.jpg" alt="" width="480" height="480">AP134 Portal</a>
+      <div class="nav-right">
+      </div>
+    </nav>
+  </header>
+
+  <main class="admin-main">
+    <div class="container">
+      <a class="back-link" href="index.html">&larr; Back to home</a>
+      <h1>My CAAT results</h1>
+      <p class="admin-lead" data-summary>Loading&hellip;</p>
+      <p class="admin-msg" data-msg hidden></p>
+
+      <section class="admin-card admin-wide">
+        <p class="admin-hint">Report your result for each subject you have taken. If you failed, add your planned retake date.</p>
+        <ul class="result-list" data-results></ul>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (async function () {
+      // Wait for js/subjects.js (loaded with defer) to define the subject list.
+      if (document.readyState === "loading") {
+        await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
+      }
+      const auth = await window.ATPL_AUTH_READY;
+      if (!auth) return;
+      const summary = document.querySelector("[data-summary]");
+      const msg = document.querySelector("[data-msg]");
+      const list = document.querySelector("[data-results]");
+      const subjects = window.ATPL_CAAT_SUBJECTS;
+
+      // qbank/<access key>/results/<student ID>:
+      //   subjects { "010": "pass" | "fail" }, plans { "010": { date } }
+      const access = localStorage.getItem("atpl-access-key");
+      const url = "https://firestore.googleapis.com/v1/projects/ap-134/databases/(default)/documents/qbank/" +
+        `${encodeURIComponent(access ?? "")}/results/${encodeURIComponent(auth.user.id)}` +
+        "?key=AIzaSyBCgw7duktlE-KllCo0PSaxye_yN-NncNE";
+
+      const str = (v) => ({ stringValue: v });
+      const fromMap = (m) => m?.mapValue?.fields ?? {};
+      let results = {};
+      let plans = {};
+
+      function show(text, isError = false) {
+        msg.textContent = text;
+        msg.className = `admin-msg${isError ? " is-error" : ""}`;
+        msg.hidden = !text;
+      }
+
+      try {
+        if (!access) throw new Error("no-access");
+        const res = await fetch(url, { cache: "no-store" });
+        if (res.status === 403) throw new Error("no-access");
+        if (res.ok) {
+          const fields = (await res.json()).fields ?? {};
+          results = Object.fromEntries(Object.entries(fromMap(fields.subjects)).map(([c, v]) => [c, v.stringValue]));
+          plans = Object.fromEntries(Object.entries(fromMap(fields.plans)).map(([c, v]) => {
+            const p = fromMap(v);
+            return [c, { date: p.date?.stringValue ?? "" }];
+          }));
+        } else if (res.status !== 404) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+      } catch (err) {
+        summary.textContent = err.message === "no-access"
+          ? "Your login cannot open the results. Log out and log in again; if that does not help, ask an admin to reset your password."
+          : `Could not load your results (${err.message}).`;
+        return;
+      }
+
+      async function save(text) {
+        const body = { fields: {
+          subjects: { mapValue: { fields: Object.fromEntries(Object.entries(results).map(([c, v]) => [c, str(v)])) } },
+          plans: { mapValue: { fields: Object.fromEntries(Object.entries(plans).map(([c, p]) =>
+            [c, { mapValue: { fields: { date: str(p.date) } } }])) } },
+        } };
+        show("Saving…");
+        try {
+          const res = await fetch(`${url}&updateMask.fieldPaths=subjects&updateMask.fieldPaths=plans`, {
+            method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          show(text);
+        } catch (err) {
+          show(`Could not save (${err.message}). Try again.`, true);
+        }
+        render();
+      }
+
+      function render() {
+        const passed = subjects.filter((s) => results[s.code] === "pass").length;
+        summary.textContent = `${auth.user.name} · passed ${passed} of ${subjects.length} subjects`;
+        list.textContent = "";
+        for (const { code, name } of subjects) {
+          const status = results[code] ?? "";
+          const plan = plans[code] ?? { date: "" };
+          const li = document.createElement("li");
+          li.className = `result-row is-${status || "none"}`;
+          li.dataset.code = code;
+          li.innerHTML = `
+            <div class="result-main">
+              <span class="result-code"></span><span class="result-name"></span>
+              <select aria-label="Result" data-status>
+                <option value="">Not taken</option><option value="pass">Passed</option><option value="fail">Failed</option>
+              </select>
+            </div>
+            <form class="retake" data-plan ${status === "fail" ? "" : "hidden"}>
+              <label>Planned retake date <input type="date" name="date" required></label>
+              <button type="submit" class="btn btn-primary">Save</button>
+            </form>`;
+          li.querySelector(".result-code").textContent = code;
+          li.querySelector(".result-name").textContent = name;
+          li.querySelector("[data-status]").value = status;
+          const form = li.querySelector("[data-plan]");
+          form.elements.date.value = plan.date;
+          updateSaveButton(form);
+          list.append(li);
+        }
+      }
+
+      // The Save button is off (and says Saved) while the date shown is the saved one.
+      function updateSaveButton(form) {
+        const code = form.closest(".result-row").dataset.code;
+        const saved = results[code] === "fail" && plans[code]?.date === form.elements.date.value && form.elements.date.value !== "";
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = saved;
+        button.textContent = saved ? "Saved" : "Save";
+      }
+
+      list.addEventListener("input", (e) => {
+        const form = e.target.closest("[data-plan]");
+        if (form) updateSaveButton(form);
+      });
+
+      list.addEventListener("change", (e) => {
+        const select = e.target.closest("[data-status]");
+        if (!select) return;
+        const row = select.closest(".result-row");
+        const code = row.dataset.code;
+        const name = subjects.find((s) => s.code === code).name;
+        if (select.value === "fail") {
+          // Show the retake plan; the result is saved with the plan.
+          row.className = "result-row is-fail";
+          row.querySelector("[data-plan]").hidden = false;
+          row.querySelector('[name="date"]').focus();
+          show(`${code} ${name}: add your planned retake date and press Save.`);
+          return;
+        }
+        if (select.value) results[code] = select.value;
+        else delete results[code];
+        delete plans[code];
+        save(`${code} ${name}: ${select.value === "pass" ? "Passed" : "Not taken"}. Saved.`);
+      });
+
+      list.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const code = form.closest(".result-row").dataset.code;
+        const name = subjects.find((s) => s.code === code).name;
+        results[code] = "fail";
+        plans[code] = { date: form.elements.date.value };
+        save(`${code} ${name}: Failed, retake planned for ${form.elements.date.value}. Saved.`);
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

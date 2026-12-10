@@ -44,6 +44,7 @@ async function commit(id, studentFields, rosterFields, { remove = false } = {}) 
   if (remove) {
     batch.delete(studentRef);
     batch.delete(rosterRef);
+    batch.delete(doc(db, "qbank", accessKey, "results", id)); // CAAT results
   } else {
     batch.set(studentRef, { ...studentFields, op }, { merge: true });
     if (rosterFields) batch.set(rosterRef, rosterFields, { merge: true });
@@ -85,9 +86,87 @@ function renderLocks() {
   }
 }
 
+// CAAT results: qbank/<access key>/results/<ID> = { subjects: { code: "pass"|"fail" },
+// plans: { code: { date } } }. Students report their own on results.html.
+let results = {}; // { ID: { code: "pass" | "fail" } }
+let plans = {}; // { ID: { code: { date } } }
+
+async function loadResults() {
+  const entries = await Promise.all(
+    students.map(async (s) => {
+      const snap = await getDoc(doc(db, "qbank", accessKey, "results", s.id));
+      return [s.id, snap.exists() ? snap.data() : {}];
+    })
+  );
+  results = Object.fromEntries(entries.map(([id, d]) => [id, { ...d.subjects }]));
+  plans = Object.fromEntries(entries.map(([id, d]) => [id, { ...d.plans }]));
+}
+
+async function saveResult(id, code, value) {
+  const next = { ...(results[id] ?? {}) };
+  if (value) next[code] = value;
+  else delete next[code];
+  const nextPlans = { ...(plans[id] ?? {}) };
+  if (value !== "fail") delete nextPlans[code]; // a retake plan only belongs to a failed subject
+  const batch = writeBatch(db);
+  const op = randomHex(8);
+  batch.set(doc(db, "vault", key, "ops", op), { at: serverTimestamp() });
+  batch.set(doc(db, "qbank", accessKey, "results", id), { subjects: next, plans: nextPlans, op });
+  await batch.commit();
+  results[id] = next;
+  plans[id] = nextPlans;
+}
+
+function renderResults() {
+  const subjects = window.ATPL_CAAT_SUBJECTS;
+  $("[data-results-section]").hidden = false;
+  $("[data-results-head]").innerHTML =
+    `<tr><th>Student</th>${subjects.map((s) => `<th title="${s.name}">${s.code}</th>`).join("")}<th>Passed</th></tr>`;
+  const body = $("[data-results-body]");
+  body.textContent = "";
+  for (const s of students) {
+    const mine = results[s.id] ?? {};
+    const tr = body.insertRow();
+    const who = tr.insertCell();
+    who.textContent = s.id;
+    who.title = s.name;
+    for (const { code, name } of subjects) {
+      const value = mine[code] ?? "";
+      const select = document.createElement("select");
+      select.className = value ? `is-${value}` : "";
+      select.dataset.result = `${s.id}:${code}`;
+      select.setAttribute("aria-label", `${s.id} ${name}`);
+      for (const [v, label] of [["", "–"], ["pass", "Passed"], ["fail", "Failed"]]) select.add(new Option(label, v, false, v === value));
+      const cell = tr.insertCell();
+      cell.append(select);
+      const plan = (plans[s.id] ?? {})[code];
+      if (value === "fail" && plan?.date) {
+        // Retake date reported by the student.
+        const p = document.createElement("small");
+        p.className = "retake-date";
+        p.textContent = `retake ${plan.date}`;
+        cell.append(p);
+      }
+    }
+    tr.insertCell().textContent = `${subjects.filter((x) => mine[x.code] === "pass").length}/${subjects.length}`;
+  }
+}
+
+$("[data-results-body]").addEventListener("change", (e) => {
+  const select = e.target.closest("select[data-result]");
+  if (!select) return;
+  const [id, code] = select.dataset.result.split(":");
+  const label = { pass: "Passed", fail: "Failed", "": "not taken" }[select.value];
+  run(() => saveResult(id, code, select.value), `${id} ${code}: ${label}.`);
+});
+
+// Sort by the number in the ID (AS0044, AJ0045, ... WT0067), then by the ID.
+const idNumber = (id) => Number(id.match(/\d+/)?.[0] ?? Infinity);
+const byNumber = (a, b) => idNumber(a.id) - idNumber(b.id) || a.id.localeCompare(b.id);
+
 async function loadStudents() {
   const snap = await getDocs(collection(db, "vault", key, "students"));
-  students = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id));
+  students = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byNumber);
 }
 
 function message(text, isError = false) {
@@ -102,23 +181,53 @@ function render() {
   $("[data-admin-tools]").hidden = !key;
   if (!key) return;
   renderLocks();
+  renderResults();
   $("[data-count]").textContent = `${students.length} student${students.length === 1 ? "" : "s"}`;
-  const body = $("[data-students]");
-  body.textContent = "";
-  for (const s of students) {
-    const tr = body.insertRow();
-    tr.insertCell().textContent = s.id;
-    tr.insertCell().textContent = s.name;
-    const roleCell = tr.insertCell();
-    const select = document.createElement("select");
-    select.dataset.role = s.id;
-    for (const r of ROLES) select.add(new Option(r, r, false, r === (s.role || "user")));
-    roleCell.append(select);
-    const actions = tr.insertCell();
-    actions.className = "admin-actions";
-    actions.innerHTML = '<button type="button" data-act="password">Change password</button> <button type="button" data-act="delete" class="danger">Delete</button>';
-    actions.dataset.id = s.id;
-  }
+  const list = $("[data-students]");
+  list.textContent = "";
+  for (const s of students) list.append(studentItem(s));
+}
+
+// One expandable student: the summary shows ID, name and role; opening it shows
+// the forms to change the role or password and the delete button.
+const openIds = new Set(); // keep opened students open after saving
+
+function studentItem(s) {
+  const role = s.role || "user";
+  const item = document.createElement("details");
+  item.className = "student-item";
+  item.dataset.id = s.id;
+  item.open = openIds.has(s.id);
+  item.addEventListener("toggle", () => (item.open ? openIds.add(s.id) : openIds.delete(s.id)));
+  item.innerHTML = `
+    <summary>
+      <span class="student-id"></span>
+      <span class="student-name"></span>
+      <span class="role-badge role-${role}">${role}</span>
+    </summary>
+    <div class="student-body">
+      <form class="student-form" data-form="role">
+        <label>Role
+          <select name="role">${ROLES.map((r) => `<option value="${r}"${r === role ? " selected" : ""}>${r}</option>`).join("")}</select>
+        </label>
+        <label class="admin-only-field" hidden>New password for admin (12+ characters)
+          <input name="adminPassword" type="text" autocomplete="off">
+        </label>
+        <button type="submit" class="admin-link">Save role</button>
+      </form>
+      <form class="student-form" data-form="password">
+        <label>New password
+          <input name="password" type="text" autocomplete="off" required>
+        </label>
+        <button type="submit" class="admin-link">Save password</button>
+      </form>
+      <div class="student-danger">
+        <button type="button" class="admin-link danger" data-act="delete">Delete student</button>
+      </div>
+    </div>`;
+  item.querySelector(".student-id").textContent = s.id;
+  item.querySelector(".student-name").textContent = s.name;
+  return item;
 }
 
 async function run(task, success) {
@@ -137,6 +246,7 @@ async function unlock(candidate) {
   key = candidate;
   try {
     await Promise.all([loadStudents(), loadLocks(), loadAccessKey()]);
+    await loadResults();
     localStorage.setItem(KEY_STORE, key);
     message("");
   } catch (err) {
@@ -165,12 +275,14 @@ $("[data-unlock]").addEventListener("submit", (e) => {
 $("[data-add]").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target;
-  const id = form.newId.value.trim().toUpperCase();
-  const name = form.newName.value.trim();
-  const password = form.newPassword.value.trim();
-  const role = form.newRole.value;
+  const { newId, newName, newPassword, newRole } = form.elements;
+  const id = newId.value.trim().toUpperCase();
+  const name = newName.value.trim();
+  const password = newPassword.value.trim();
+  const role = newRole.value;
   if (!/^[A-Z0-9]+$/.test(id)) return message("The ID may only contain letters and numbers.", true);
   if (!name || !password) return message("Enter a name and a password.", true);
+  if (role === "admin" && password.length < 12) return message("Use an admin password of at least 12 characters.", true);
   if (students.some((s) => s.id === id) || (await getDoc(doc(db, "students", id))).exists()) {
     return message(`${id} already exists.`, true);
   }
@@ -179,23 +291,41 @@ $("[data-add]").addEventListener("submit", async (e) => {
     if (role !== "admin") delete fields.adminKeyBox; // nothing to remove on a new record
     await commit(id, { name, role, ...fields }, { name, role });
     students.push({ id, name, role });
-    students.sort((a, b) => a.id.localeCompare(b.id));
+    results[id] = {};
+    students.sort(byNumber);
     form.reset();
   }, `${id} (${name}) was added.`);
 });
 
+const studentOf = (el) => students.find((x) => x.id === el.closest(".student-item").dataset.id);
+
+// Choosing "admin" shows the password field it needs.
 $("[data-students]").addEventListener("change", (e) => {
-  const select = e.target.closest("select[data-role]");
+  const select = e.target.closest('select[name="role"]');
   if (!select) return;
-  const s = students.find((x) => x.id === select.dataset.role);
-  const role = select.value;
+  const field = select.form.querySelector(".admin-only-field");
+  const needsPassword = select.value === "admin" && studentOf(select).role !== "admin";
+  field.hidden = !needsPassword;
+  field.querySelector("input").required = needsPassword;
+});
+
+$("[data-students]").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const s = studentOf(form);
+  if (form.dataset.form === "password") {
+    const password = form.elements.password.value.trim();
+    if (!password) return;
+    run(async () => commit(s.id, await passwordFields(password, s.role)), `Password of ${s.id} was changed.`);
+    return;
+  }
+  // Role
+  const role = form.elements.role.value;
+  if (role === (s.role || "user")) return message(`${s.id} is already "${role}".`);
   if (role === "admin") {
     // An admin's password unlocks the admin key, so set a new one now.
-    const password = (prompt(`Set a new password for ${s.id} (${s.name}) as admin.\nUse a strong one (12+ characters): it unlocks student management.`) ?? "").trim();
-    if (!password) {
-      select.value = s.role || "user";
-      return;
-    }
+    const password = form.elements.adminPassword.value.trim();
+    if (password.length < 12) return message("Use an admin password of at least 12 characters.", true);
     run(async () => {
       await commit(s.id, { role, ...(await passwordFields(password, role)) }, { role });
       s.role = role;
@@ -209,19 +339,15 @@ $("[data-students]").addEventListener("change", (e) => {
 });
 
 $("[data-students]").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-act]");
+  const button = e.target.closest('button[data-act="delete"]');
   if (!button) return;
-  const s = students.find((x) => x.id === button.parentElement.dataset.id);
-  if (button.dataset.act === "password") {
-    const password = (prompt(`New password for ${s.id} (${s.name}):`) ?? "").trim();
-    if (!password) return;
-    run(async () => commit(s.id, await passwordFields(password, s.role)), `Password of ${s.id} was changed.`);
-  } else if (confirm(`Delete ${s.id} (${s.name})? They will no longer be able to log in.`)) {
-    run(async () => {
-      await commit(s.id, null, null, { remove: true });
-      students = students.filter((x) => x !== s);
-    }, `${s.id} was deleted.`);
-  }
+  const s = studentOf(button);
+  if (!confirm(`Delete ${s.id} (${s.name})? They will no longer be able to log in.`)) return;
+  run(async () => {
+    await commit(s.id, null, null, { remove: true });
+    students = students.filter((x) => x !== s);
+    openIds.delete(s.id);
+  }, `${s.id} was deleted.`);
 });
 
 if (key) unlock(key);
