@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Log in – ATPL Question Bank</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="login-page">
+  <main class="login-wrap">
+    <form class="login-card" id="login-form" novalidate>
+      <a class="brand" href="login.html"><span class="brand-mark">ATPL</span> Question Bank</a>
+      <h1>Log in</h1>
+      <p class="login-sub">Use your student ID and password.</p>
+
+      <label for="login-id">ID</label>
+      <input id="login-id" name="userid" type="text" autocomplete="username" autocapitalize="characters" placeholder="e.g. AS0044" required>
+
+      <label for="login-pass">Password</label>
+      <input id="login-pass" name="password" type="password" autocomplete="current-password" required>
+
+      <p class="login-error" id="login-error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary login-submit">Log in</button>
+    </form>
+  </main>
+
+  <script type="module">
+    import { checkLogin } from "./js/firebase.js";
+
+    const KEY = "atpl-session";
+    const form = document.getElementById("login-form");
+    const error = document.getElementById("login-error");
+    const submit = form.querySelector('button[type="submit"]');
+
+    // Only allow redirects back to a page on this site.
+    function nextUrl() {
+      const next = new URLSearchParams(location.search).get("next");
+      if (next && next.startsWith("/") && !next.startsWith("//")) return next;
+      return "index.html";
+    }
+
+    function showError(msg) {
+      error.textContent = msg;
+      error.hidden = false;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      error.hidden = true;
+      const id = form.userid.value.trim().toUpperCase();
+      const password = form.password.value.trim();
+      if (!id || !password) return showError("Enter your ID and password.");
+      if (!/^[A-Z0-9]+$/.test(id)) return showError("Incorrect ID or password.");
+
+      submit.disabled = true;
+      submit.textContent = "Logging in…";
+      try {
+        const user = await checkLogin(id, password);
+        if (!user) {
+          showError("Incorrect ID or password.");
+        } else {
+          localStorage.setItem(KEY, JSON.stringify({ id: user.id, name: user.name, at: Date.now() }));
+          location.replace(nextUrl());
+          return;
+        }
+      } catch (err) {
+        console.error(err);
+        showError("Could not reach the login service. Check your internet and try again.");
+      }
+      submit.disabled = false;
+      submit.textContent = "Log in";
+    });
+  </script>
+</body>
+</html>

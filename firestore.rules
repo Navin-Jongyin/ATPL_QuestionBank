@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Student logins. The login page may read ONE student record by its ID
+    // (students/AS0044), but nobody can list all students or change anything
+    // from the website. Edit students in the Firebase console instead.
+    match /students/{id} {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -4,22 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ATPL Question Bank – Practise for your ATPL exams</title>
+  <script src="js/auth.js"></script>
   <link rel="stylesheet" href="css/style.css">
-  <script src="js/support.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <nav class="container nav" aria-label="Main">
       <a class="brand" href="index.html"><span class="brand-mark">ATPL</span> Question Bank</a>
       <div class="nav-right">
-        <ul class="nav-links">
-          <li><a href="index.html">Home</a></li>
-          <li><a href="index.html#subjects">Subjects</a></li>
-        </ul>
-        <button type="button" class="bmc-btn" aria-label="Donate Here!">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>
-          <span>Donate Here!</span>
-        </button>
       </div>
     </nav>
   </header>
@@ -33,8 +25,8 @@
         <a class="btn btn-primary" href="#subjects">Choose a subject</a>
         <div class="stats">
           <div class="stat"><strong>13</strong><span>Subjects</span></div>
-          <div class="stat"><strong>2</strong><span>Unlocked</span></div>
-          <div class="stat"><strong>400</strong><span>Questions</span></div>
+          <div class="stat"><strong>3</strong><span>Unlocked</span></div>
+          <div class="stat"><strong>600</strong><span>Questions</span></div>
           <div class="stat"><strong>Instant</strong><span>Answer feedback</span></div>
         </div>
       </div>
@@ -44,7 +36,7 @@
       <div class="container">
         <div class="section-head">
           <h2>Select a subject</h2>
-          <p>Air Law and Principles of Flight are available now. More subjects are coming soon.</p>
+          <p>Air Law, Instrumentation and Principles of Flight are available now. More subjects are coming soon.</p>
         </div>
         <div class="subject-grid">
         <a class="subject-card s-010" href="subjects/air-law.html">
@@ -66,15 +58,16 @@
             <span class="lock">Locked</span>
           </div>
         </div>
-        <div class="subject-card s-022 is-locked" aria-disabled="true">
+        <a class="subject-card s-022" href="subjects/instrumentation.html">
+          <span class="card-badge">Available</span>
           <span class="subject-code">022</span>
           <h3>Instrumentation</h3>
           <p>Flight instruments, pitot-static system, gyroscopes, autoflight and warnings.</p>
           <div class="card-footer">
-            <span class="count">Coming soon</span>
-            <span class="lock">Locked</span>
+            <span class="count">200 questions</span>
+            <span class="go">Practice</span>
           </div>
-        </div>
+        </a>
         <div class="subject-card s-031 is-locked" aria-disabled="true">
           <span class="subject-code">031</span>
           <h3>Mass and Balance</h3>

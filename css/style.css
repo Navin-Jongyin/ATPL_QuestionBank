@@ -951,7 +951,7 @@ a {
 
 /* ---------- Exam mode (built by js/quiz.js) ---------- */
 
-.exam-mode > :not(.exam) {
+.exam-mode > :not(.exam):not(.watermark) {
   display: none !important;
 }
 
@@ -1209,7 +1209,7 @@ a {
   line-height: 1.45;
 }
 
-.exam-options.is-locked .exam-option:not(.is-correct):not(.is-wrong) {
+.exam-options.is-locked .exam-option:not(.is-correct):not(.is-wrong):not(.is-missed) {
   opacity: 0.55;
 }
 
@@ -1907,6 +1907,7 @@ a {
 
 .dash-main,
 .dash-side {
+  min-width: 0;
   display: grid;
   gap: 1rem;
 }
@@ -2087,6 +2088,7 @@ a {
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  min-width: 0;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--exam-line);
   border-radius: 10px;
@@ -2140,11 +2142,10 @@ a {
 .topic-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   font-size: 0.9rem;
   font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .topic-wrong {
@@ -2414,6 +2415,7 @@ a {
 
 .rv-correct { --rv-color: var(--exam-good); }
 .rv-wrong { --rv-color: var(--exam-bad); }
+.rv-answered { --rv-color: var(--exam-accent); }
 
 .rv-head {
   display: flex;
@@ -2514,6 +2516,10 @@ a {
 .rv-opts li.is-wrong .rv-key {
   background: var(--exam-bad);
   color: #fff;
+}
+
+.rv-opts li.is-picked {
+  background: color-mix(in srgb, var(--exam-accent) 10%, white);
 }
 
 .rv-opts em {
@@ -2900,4 +2906,341 @@ a {
 .result-btn,
 .modal-btn {
   border-radius: 5px;
+}
+
+/* ---------- Login ---------- */
+
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.user-name {
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.logout-btn {
+  height: 34px;
+  padding: 0 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  background: transparent;
+  color: #c9d6ea;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.logout-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.login-page {
+  min-height: 100vh;
+  background: linear-gradient(160deg, var(--navy-900), var(--navy-700));
+}
+
+.login-wrap {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 1.5rem;
+}
+
+.login-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 380px;
+  padding: 2rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-hover);
+}
+
+.login-card .brand {
+  color: var(--navy-900);
+  margin-bottom: 1.25rem;
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.login-sub {
+  margin: 0.25rem 0 1.25rem;
+  color: var(--muted);
+}
+
+.login-card label {
+  margin-bottom: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.login-card input {
+  margin-bottom: 1rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.login-card input:focus {
+  outline: 2px solid var(--sky-400);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.login-error {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.login-submit {
+  width: 100%;
+}
+
+.dash-user {
+  margin: 0 0 0.35rem;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+@media (max-width: 600px) {
+  .user-name {
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.exam-figure {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  margin: 0 auto 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.exam-figure[hidden] {
+  display: none;
+}
+
+/* ---------- Multiple select ---------- */
+
+.multi-hint {
+  margin: 0 0 0.1rem;
+  color: var(--exam-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Square check boxes instead of letter badges. */
+.exam-options.is-multi .opt-key {
+  width: 26px;
+  height: 26px;
+  margin: 4px;
+  border: 2px solid var(--exam-line);
+  border-radius: 7px;
+  background: #fff;
+  color: transparent;
+  font-size: 0.9rem;
+}
+
+.exam-options.is-multi .exam-option:hover:not(:disabled) .opt-key {
+  border-color: var(--exam-accent);
+  background: #fff;
+  color: transparent;
+}
+
+.exam-options.is-multi .exam-option.is-selected .opt-key,
+.exam-options.is-multi .exam-option.is-selected:hover:not(:disabled) .opt-key {
+  border-color: var(--exam-accent);
+  background: var(--exam-accent);
+  color: #fff;
+}
+
+.exam-options.is-multi .exam-option.is-correct .opt-key,
+.exam-options.is-multi .exam-option.is-missed .opt-key {
+  border-color: var(--exam-good);
+  background: var(--exam-good);
+  color: #fff;
+}
+
+.exam-options.is-multi .exam-option.is-missed .opt-key {
+  background: #fff;
+  color: var(--exam-good);
+}
+
+.exam-options.is-multi .exam-option.is-wrong .opt-key {
+  border-color: var(--exam-bad);
+  background: var(--exam-bad);
+  color: #fff;
+}
+
+/* A correct option the user did not tick. */
+.exam-option.is-missed {
+  border-color: var(--exam-good);
+  border-style: dashed;
+  background: #fff;
+}
+
+.multi-check {
+  justify-self: end;
+  margin-top: 0.25rem;
+  padding: 0.7rem 1.4rem;
+  border: 0;
+  border-radius: 14px;
+  background: var(--exam-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.multi-check:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fb-answer .fb-value + .fb-value {
+  margin-top: 0.35rem;
+}
+
+/* ---------- Fill in the blanks ---------- */
+
+.blank-select {
+  max-width: 100%;
+  margin: 0.15rem 0.2rem;
+  padding: 0.3rem 0.5rem;
+  border: 1.5px solid var(--exam-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--exam-accent) 6%, white);
+  color: var(--exam-ink);
+  font: inherit;
+  font-size: 0.95em;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.blank-select:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.blank-select.is-correct {
+  border-color: var(--exam-good);
+  background: var(--exam-good-bg);
+}
+
+.blank-select.is-wrong {
+  border-color: var(--exam-bad);
+  background: var(--exam-bad-bg);
+}
+
+.blank-fix {
+  margin-right: 0.2rem;
+  color: var(--exam-good);
+  font-size: 0.9em;
+  font-weight: 700;
+}
+
+.blank-ans {
+  color: var(--exam-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fb-filled,
+.rv-filled {
+  margin: 0.35rem 0 0;
+  line-height: 1.6;
+}
+
+.rv-opts:empty {
+  display: none;
+}
+
+/* ---------- Short answer ---------- */
+
+.short-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.short-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 260px;
+  padding: 0.8rem 1rem;
+  border: 1.5px solid var(--exam-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--exam-ink);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.short-input:focus {
+  outline: none;
+  border-color: var(--exam-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--exam-accent) 18%, transparent);
+}
+
+.short-input:disabled {
+  opacity: 1;
+}
+
+.short-input.is-correct {
+  border-color: var(--exam-good);
+  background: var(--exam-good-bg);
+}
+
+.short-input.is-wrong {
+  border-color: var(--exam-bad);
+  background: var(--exam-bad-bg);
+}
+
+.short-unit {
+  color: var(--exam-muted);
+  font-weight: 700;
+}
+
+/* ---------- Watermark ---------- */
+
+.watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  background-repeat: repeat;
+  opacity: 0.08;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Back to subjects: only on the subject start page, never during a session. */
+.exam:not([data-phase="select"]) .exam-back {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.watermark[hidden] {
+  display: none;
 }

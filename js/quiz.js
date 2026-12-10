@@ -1,12 +1,16 @@
 (async function () {
   const root = document.querySelector("[data-quiz]");
   if (!root) return;
+  const auth = await window.ATPL_AUTH_READY; // set up by js/auth.js from the saved login
+  if (!auth) return;
+  const userName = auth.user.name;
 
   const EXAM_SIZE = 50;
   const EXAM_SECONDS = 60 * 60;
   const PASS_MARK = 75;
   const ICONS = {
-    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',    back: '<path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    back: '<path d="M19 12H5"/><path d="M11 18l-6-6 6-6"/>',
     prev: '<path d="M15 4l-8 8 8 8"/>',
     next: '<path d="M9 4l8 8-8 8"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -42,26 +46,40 @@
   }
   status?.remove();
 
+  const asList = (data) => (Array.isArray(data) ? data : data?.questions ?? []);
   const mapBank = (list) =>
     list.map((q, i) => ({
       id: String(q.id ?? i + 1),
       text: q.question,
       options: q.options,
-      correct: q.answer,
-      explanation: (q.explanation ?? "").trim() === (q.explanation_quick ?? "").trim() ? "" : q.explanation,
+      multi: Array.isArray(q.answers),
+      // Short answer: typed into a box, checked against the accepted answers.
+      short: q.type === "short_answer",
+      unit: q.unit ?? "",
+      // Fill in the blanks: one list of dropdown choices per ___ in the question.
+      blanks: Array.isArray(q.blanks) ? q.blanks.map((b) => [...b.options]) : null,
+      // Single answer: option index (-1 if unknown). Multiple select: sorted array of indices.
+      // Fill in the blanks: the correct choice index for each blank.
+      correct: q.type === "short_answer"
+        ? (q.accepted ?? []).map(String)
+        : Array.isArray(q.blanks)
+        ? q.blanks.map((b) => b.answer)
+        : Array.isArray(q.answers) ? [...q.answers].sort((a, b) => a - b) : Number.isInteger(q.answer) ? q.answer : -1,
+      explanation: (q.explanation ?? "").trim() === (q.explanation_quick ?? "").trim() ? "" : (q.explanation ?? ""),
       quick: q.explanation_quick ?? "",
-      topic: q.topic ?? "",
-      topicName: q.topicName ?? "",
+      topic: q.topic || code,
+      topicName: q.topicName || title,
       difficulty: q.difficulty ?? "",
+      image: q.image ? new URL(q.image, new URL(root.dataset.bank, location.href)).href : "",
     }));
 
-  const bank = mapBank(raw);
+  const bank = mapBank(asList(raw));
   let mockBank = [];
   if (root.dataset.mock) {
     try {
       const res = await fetch(root.dataset.mock);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      mockBank = mapBank(await res.json());
+      mockBank = mapBank(asList(await res.json()));
     } catch (err) {
       console.warn("Could not load mock exam bank:", err);
     }
@@ -89,8 +107,46 @@
       localStorage.setItem(storeKey, JSON.stringify(store));
     } catch {}
   };
+  const inRange = (item, i) => Number.isInteger(i) && i >= 0 && i < item.options.length;
+  const hasKey = (item) =>
+    item.short
+      ? item.correct.some((a) => a.trim() !== "")
+      : item.blanks
+      ? item.blanks.length > 0 && item.correct.length === item.blanks.length &&
+        item.correct.every((c, k) => Number.isInteger(c) && c >= 0 && c < item.blanks[k].length)
+      : item.multi ? item.correct.length > 0 && item.correct.every((i) => inRange(item, i)) : inRange(item, item.correct);
+  // A typed answer: numbers are compared by value, so "4.060", "4,06" and "4.06 m/s"
+  // all match 4.06; anything else is compared ignoring case and extra spaces.
+  const toNumber = (text) => {
+    const m = String(text).replace(/\s+/g, "").replace(/[\u2212\u2013]/g, "-").replace(",", ".").match(/^[-+]?\d*\.?\d+/);
+    return m ? Number(m[0]) : NaN;
+  };
+  const normalise = (text) => String(text).trim().toLowerCase().replace(/\s+/g, " ");
+  const shortMatches = (accepted, typed) => {
+    const a = toNumber(accepted);
+    if (!Number.isNaN(a) && String(accepted).trim().match(/^[-+\u2212]?\d/)) return toNumber(typed) === a;
+    return normalise(typed) !== "" && normalise(typed) === normalise(accepted);
+  };
+  const shortAnswerText = (item) => `${item.correct[0]}${item.unit ? ` ${item.unit}` : ""}`;
+
+  // Is option i one of the correct answers?
+  const isKeyOption = (item, i) => (item.multi ? item.correct.includes(i) : i === item.correct);
+  // Did the user pick option i? (choice is an index, or an array of indices for multiple select)
+  const isPicked = (choice, i) => (Array.isArray(choice) ? choice.includes(i) : choice === i);
+  // Multiple select is only right when exactly the correct options are picked;
+  // fill in the blanks only when every blank is right.
+  const isRight = (item, choice) =>
+    choice !== undefined &&
+    (item.short
+      ? item.correct.some((a) => shortMatches(a, choice))
+      : item.blanks
+      ? item.correct.every((c, k) => choice[k] === c)
+      : item.multi
+      ? choice.length === item.correct.length && item.correct.every((i) => choice.includes(i))
+      : choice === item.correct);
   const record = (item, choice) => {
-    store.history[item.id] = choice === item.correct ? 1 : 0;
+    if (!hasKey(item)) return;
+    store.history[item.id] = isRight(item, choice) ? 1 : 0;
   };
 
   const validTopics = new Set(topics.map((t) => t.code));
@@ -126,6 +182,7 @@
   let finishedAt = 0;
   let examSeconds = EXAM_SECONDS;
   let reviewFilter = null;
+  let drafts = new Map(); // study mode: multiple select / blank picks not yet checked
 
   const shuffle = (list) => {
     for (let i = list.length - 1; i > 0; i--) {
@@ -136,9 +193,22 @@
   };
 
   const shuffleOptions = (item) => {
-    const answer = item.options[item.correct];
-    shuffle(item.options);
-    item.correct = item.options.indexOf(answer);
+    if (item.short) return;
+    if (item.blanks) {
+      const keyed = hasKey(item);
+      item.blanks = item.blanks.map((opts, k) => {
+        const perm = shuffle(opts.map((_, i) => i));
+        if (keyed) item.correct[k] = perm.indexOf(item.correct[k]);
+        return perm.map((old) => opts[old]);
+      });
+      return;
+    }
+    const perm = shuffle(item.options.map((_, i) => i)); // perm[newIndex] = oldIndex
+    const keyed = hasKey(item);
+    item.options = perm.map((old) => item.options[old]);
+    if (!keyed) return;
+    const newIndex = (old) => perm.indexOf(old);
+    item.correct = item.multi ? item.correct.map(newIndex).sort((a, b) => a - b) : newIndex(item.correct);
   };
 
   function begin(newMode) {
@@ -150,6 +220,7 @@
     if (mode === "study" && !prefs.shuffle) order.sort((a, b) => a - b);
     current = 0;
     answers = new Map();
+    drafts = new Map();
     submitted = false;
     timeUp = false;
     examSeconds = examSecondsFor(order.length);
@@ -167,7 +238,7 @@
   if (accent) app.style.setProperty("--exam-accent", accent);
   app.innerHTML = `
     <header class="exam-top">
-      <a class="icon-btn" href="../index.html" data-el="exit" aria-label="Back to subjects">${icon("back")}</a>
+      <a class="icon-btn exam-back" href="../index.html" aria-label="Back to subjects">${icon("back")}</a>
       <div class="exam-title"><span>${escapeHtml(code)}</span>${escapeHtml(title)}</div>
       <button type="button" class="icon-btn" data-action="menu" aria-label="Open question list">${icon("menu")}</button>
       <div class="exam-progress" aria-hidden="true"><span data-el="progress"></span></div>
@@ -177,9 +248,10 @@
       <section class="mode-view dash" data-el="modeView">
         <header class="dash-hero">
           <div class="dash-hero-text">
+            <p class="dash-user">Logged in as <strong>${escapeHtml(userName)}</strong> &middot; <a href="#" data-action="logout">Log out</a></p>
             <span class="dash-badge">${icon("book", 14)} Subject ${escapeHtml(code)}</span>
             <h1>${escapeHtml(title)}</h1>
-            <p class="dash-sub">${bank.length} questions across ${topics.length} topics &middot; Pass mark ${PASS_MARK}%</p>
+            <p class="dash-sub">${bank.length} questions across ${topics.length} topic${topics.length === 1 ? "" : "s"} &middot; Pass mark ${PASS_MARK}%${bank.some(hasKey) ? "" : " &middot; Answer key not in this file yet"}</p>
           </div>
           <div class="dash-stats" data-el="dashStats"></div>
         </header>
@@ -274,6 +346,7 @@
         <div class="q-card">
           <span class="q-subject" data-el="topicLabel"></span>
           <p class="exam-question" data-el="question"></p>
+          <img class="exam-figure" data-el="figure" alt="Figure for this question" hidden>
         </div>
         <div class="exam-options" data-el="options"></div>
         <div class="exam-feedback" data-el="feedback" aria-live="polite"></div>
@@ -312,6 +385,7 @@
       </div>
     </div>`;
   document.body.appendChild(app);
+  const watermark = addWatermark();
 
   const el = Object.fromEntries(
     Array.from(app.querySelectorAll("[data-el]")).map((n) => [n.dataset.el, n])
@@ -320,8 +394,29 @@
   const examRunning = () => timedMode() && phase === "quiz" && !submitted;
   const isRevealed = (item) => (mode === "study" ? answers.has(item.id) : submitted);
   const correctCount = () =>
-    [...answers].filter(([id, i]) => sessionBank().find((b) => b.id === id).correct === i).length;
+    [...answers].filter(([id, choice]) => isRight(sessionBank().find((b) => b.id === id), choice)).length;
   const secondsLeft = () => (endsAt - Date.now()) / 1000;
+
+  // Repeating "Name / Personal use only" across the question and result screens, so
+  // screenshots carry the name of the logged-in user. It sits above everything but
+  // ignores clicks.
+  function addWatermark() {
+    const xml = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="340" height="220">
+      <g transform="rotate(-30 170 110)" fill="#0f172a" font-family="Segoe UI, system-ui, -apple-system, Arial, sans-serif" text-anchor="middle">
+        <text x="170" y="108" font-size="20" font-weight="700">${xml(userName)}</text>
+        <text x="170" y="134" font-size="14">Personal use only</text>
+      </g>
+    </svg>`;
+    const mark = document.createElement("div");
+    mark.className = "watermark";
+    mark.setAttribute("aria-hidden", "true");
+    const encoded = encodeURIComponent(svg).replace(/[()']/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+    mark.style.backgroundImage = `url("data:image/svg+xml,${encoded}")`;
+    mark.hidden = true;
+    document.body.appendChild(mark);
+    return mark;
+  }
 
   function confirmDialog({ title, message, confirm, cancel = "Cancel" }) {
     return new Promise((resolve) => {
@@ -344,28 +439,108 @@
     });
   }
 
+  // Current picks for the question on screen: saved answer, or the unchecked study draft.
+  const currentPicks = (item) =>
+    !isRevealed(item) && mode === "study" ? drafts.get(item.id) : answers.get(item.id);
+
+  // Question text with a dropdown in place of each ___.
+  function renderBlanks() {
+    const item = q();
+    const revealed = isRevealed(item);
+    const keyed = hasKey(item);
+    const picks = currentPicks(item) ?? [];
+    const parts = item.text.split("___");
+    el.question.innerHTML = parts
+      .map((part, k) => {
+        if (k === parts.length - 1) return escapeHtml(part);
+        const choice = picks[k];
+        const state = revealed && keyed ? (choice === item.correct[k] ? " is-correct" : " is-wrong") : "";
+        const opts = item.blanks[k]
+          .map((text, i) => `<option value="${i}"${choice === i ? " selected" : ""}>${escapeHtml(text)}</option>`)
+          .join("");
+        const fix =
+          revealed && keyed && choice !== item.correct[k]
+            ? `<span class="blank-fix">&#10003; ${escapeHtml(item.blanks[k][item.correct[k]])}</span>`
+            : "";
+        return `${escapeHtml(part)}<select class="blank-select${state}" data-blank="${k}" aria-label="Blank ${k + 1}"${revealed ? " disabled" : ""}>
+            <option value=""${Number.isInteger(choice) ? "" : " selected"}></option>${opts}
+          </select>${fix}`;
+      })
+      .join("");
+  }
+
+  // The statement with the given picks (or, by default, the correct answers) filled in.
+  const filledText = (item, picks = item.correct) =>
+    item.text
+      .split("___")
+      .map((part, k, all) =>
+        k === all.length - 1
+          ? escapeHtml(part)
+          : `${escapeHtml(part)}<strong class="blank-ans">${Number.isInteger(picks?.[k]) ? escapeHtml(item.blanks[k][picks[k]]) : "___"}</strong>`
+      )
+      .join("");
+
   function renderOptions() {
     const item = q();
     const chosen = answers.get(item.id);
     const revealed = isRevealed(item);
+    const keyed = hasKey(item);
+    // What is shown as ticked: the saved answer, or the unchecked study draft.
+    const picks = (item.multi || item.blanks) && !revealed && mode === "study" ? drafts.get(item.id) ?? [] : chosen;
     el.options.classList.toggle("is-locked", revealed);
-    el.options.innerHTML = item.options
+    el.options.classList.toggle("is-multi", item.multi);
+    if (item.blanks) {
+      const filled = (picks ?? []).filter(Number.isInteger).length;
+      el.options.classList.remove("is-multi");
+      el.options.innerHTML =
+        `<p class="multi-hint">Choose the correct answer for each blank</p>` +
+        (!revealed && mode === "study"
+          ? `<button type="button" class="multi-check" data-action="check-answer"${filled === item.blanks.length ? "" : " disabled"}>Check answer</button>`
+          : "");
+    }
+    if (item.short) {
+      const typed = (mode === "study" && !revealed ? drafts.get(item.id) : chosen) ?? "";
+      const state = revealed && keyed ? (isRight(item, chosen) ? " is-correct" : " is-wrong") : "";
+      el.options.classList.remove("is-multi");
+      el.options.innerHTML = `
+        <p class="multi-hint">Type your answer</p>
+        <div class="short-row">
+          <input type="text" class="short-input${state}" data-short inputmode="decimal" autocomplete="off"
+            aria-label="Your answer" placeholder="Your answer" value="${escapeHtml(typed)}"${revealed ? " disabled" : ""}>
+          ${item.unit ? `<span class="short-unit">${escapeHtml(item.unit)}</span>` : ""}
+        </div>
+        ${!revealed && mode === "study"
+          ? `<button type="button" class="multi-check" data-action="check-answer"${typed.trim() ? "" : " disabled"}>Check answer</button>`
+          : ""}`;
+    }
+    const optionsHtml = item.blanks || item.short ? "" : item.options
       .map((text, i) => {
-        const isCorrect = revealed && i === item.correct;
-        const isWrong = revealed && chosen === i && i !== item.correct;
-        const isSelected = !revealed && chosen === i;
+        const picked = isPicked(picks, i);
+        const isCorrect = revealed && keyed && isKeyOption(item, i) && (picked || !item.multi);
+        const isMissed = revealed && keyed && item.multi && isKeyOption(item, i) && !picked;
+        const isWrong = revealed && keyed && picked && !isKeyOption(item, i);
+        const isSelected = (!revealed || !keyed) && picked;
         const cls = [
           "exam-option",
           isCorrect ? "is-correct" : "",
+          isMissed ? "is-missed" : "",
           isWrong ? "is-wrong" : "",
           isSelected ? "is-selected" : "",
         ].join(" ");
-        const key = isCorrect ? "&#10003;" : isWrong ? "&#10005;" : String.fromCharCode(65 + i);
-        return `<button type="button" class="${cls.trim()}" data-option="${i}"${revealed ? " disabled" : ""}>
+        const letter = String.fromCharCode(65 + i);
+        const key = isCorrect || isMissed ? "&#10003;" : isWrong ? "&#10005;" : item.multi && picked ? "&#10003;" : letter;
+        const role = item.multi ? ` role="checkbox" aria-checked="${picked}"` : "";
+        return `<button type="button" class="${cls.trim()}" data-option="${i}"${role}${revealed ? " disabled" : ""}>
             <span class="opt-key">${key}</span><span class="opt-text">${escapeHtml(text)}</span>
           </button>`;
       })
       .join("");
+    const hint = item.multi ? '<p class="multi-hint">Select all that apply</p>' : "";
+    const check =
+      item.multi && !revealed && mode === "study"
+        ? `<button type="button" class="multi-check" data-action="check-answer"${picks.length ? "" : " disabled"}>Check answer</button>`
+        : "";
+    if (!item.blanks && !item.short) el.options.innerHTML = hint + optionsHtml + check;
 
     if (!revealed) {
       el.feedback.className = "exam-feedback";
@@ -373,8 +548,24 @@
       return;
     }
 
-    const letter = String.fromCharCode(65 + item.correct);
-    const good = chosen === item.correct;
+    if (!hasKey(item)) {
+      const skipped = chosen === undefined;
+      el.feedback.className = `exam-feedback show skipped`;
+      el.feedback.innerHTML = `
+        <div class="fb-head">
+          <span class="fb-icon">${skipped ? "&ndash;" : "&#10003;"}</span>
+          <div>
+            <p class="fb-title">${skipped ? "Not answered" : "Answer recorded"}</p>
+            <p class="fb-sub">${skipped ? "You skipped this question." : "This question has no answer key yet, so it cannot be marked."}</p>
+          </div>
+        </div>
+        ${item.quick ? `<div class="fb-explain"><span class="fb-label">Key point</span><p class="fb-quick">${escapeHtml(item.quick)}</p></div>` : ""}
+        ${item.explanation ? `<div class="fb-explain"><span class="fb-label">Explanation</span><p>${escapeHtml(item.explanation)}</p></div>` : ""}`;
+      return;
+    }
+
+    const keyIndexes = item.blanks || item.short ? [] : item.multi ? item.correct : [item.correct];
+    const good = isRight(item, chosen);
     const skipped = chosen === undefined;
     const head = good
       ? ["&#10003;", "Correct", "Nice work &mdash; here's why."]
@@ -390,9 +581,19 @@
           <p class="fb-sub">${head[2]}</p>
         </div>
       </div>
-      ${good ? "" : `<div class="fb-answer">
+      ${good || !item.short ? "" : `<div class="fb-answer">
         <span class="fb-label">Correct answer</span>
-        <span class="fb-value"><span class="fb-key">${letter}</span>${escapeHtml(item.options[item.correct])}</span>
+        <span class="fb-value">${escapeHtml(shortAnswerText(item))}</span>
+      </div>`}
+      ${good || !item.blanks ? "" : `<div class="fb-answer">
+        <span class="fb-label">Correct answer</span>
+        <p class="fb-filled">${filledText(item)}</p>
+      </div>`}
+      ${good || item.blanks || item.short ? "" : `<div class="fb-answer">
+        <span class="fb-label">${keyIndexes.length > 1 ? "Correct answers" : "Correct answer"}</span>
+        ${keyIndexes
+          .map((i) => `<span class="fb-value"><span class="fb-key">${String.fromCharCode(65 + i)}</span>${escapeHtml(item.options[i])}</span>`)
+          .join("")}
       </div>`}
       ${item.quick ? `<div class="fb-explain"><span class="fb-label">Key point</span><p class="fb-quick">${escapeHtml(item.quick)}</p></div>` : ""}
       ${item.explanation ? `<div class="fb-explain"><span class="fb-label">Explanation</span><p>${escapeHtml(item.explanation)}</p></div>` : ""}`;
@@ -406,7 +607,7 @@
         const chosen = answers.get(item.id);
         let state = "";
         if (reviewing) {
-          state = chosen === undefined ? (submitted ? "skipped" : "") : chosen === item.correct ? "correct" : "wrong";
+          state = chosen === undefined ? (submitted ? "skipped" : "") : !hasKey(item) ? "answered" : isRight(item, chosen) ? "correct" : "wrong";
         } else if (chosen !== undefined) {
           state = "answered";
         }
@@ -435,7 +636,9 @@
 
   function reviewState(item) {
     const chosen = answers.get(item.id);
-    return chosen === undefined ? "skipped" : chosen === item.correct ? "correct" : "wrong";
+    if (chosen === undefined) return "skipped";
+    if (!hasKey(item)) return "answered";
+    return isRight(item, chosen) ? "correct" : "wrong";
   }
 
   function renderReviewList() {
@@ -452,7 +655,7 @@
     const shown = items.filter(({ state }) =>
       reviewFilter === "all" ? true : reviewFilter === "answered" ? state !== "skipped" : state === reviewFilter
     );
-    const statusText = { correct: "Correct", wrong: "Wrong", skipped: study ? "Not attempted" : "Unanswered" };
+    const statusText = { correct: "Correct", wrong: "Wrong", skipped: study ? "Not attempted" : "Unanswered", answered: "Answered" };
 
     return `
       <section class="review" data-el="review">
@@ -478,13 +681,25 @@
               <span class="rv-topic">${escapeHtml(item.topic ? `${item.topic} · ${item.topicName}` : title)}</span>
               <span class="rv-status">${statusText[state]}</span>
             </div>
-            <p class="rv-q">${escapeHtml(item.text)}</p>
+            ${item.blanks
+              ? `<p class="rv-q">${filledText(item, chosen)}</p>
+                 ${isRight(item, chosen) ? "" : `<p class="rv-filled"><strong>Correct:</strong> ${filledText(item)}</p>`}`
+              : `<p class="rv-q">${escapeHtml(item.text)}</p>`}
+            ${item.short
+              ? `<p class="rv-filled"><strong>Your answer:</strong> ${chosen === undefined ? "&ndash;" : escapeHtml(chosen + (item.unit ? ` ${item.unit}` : ""))}</p>
+                 ${isRight(item, chosen) ? "" : `<p class="rv-filled"><strong>Correct:</strong> ${escapeHtml(shortAnswerText(item))}</p>`}`
+              : ""}
+            ${item.image ? `<img class="exam-figure" src="${escapeHtml(item.image)}" alt="Figure for this question" loading="lazy">` : ""}
+            ${item.multi ? '<p class="multi-hint">Select all that apply</p>' : ""}
             <ul class="rv-opts">
               ${item.options
                 .map((text, i) => {
-                  const cls = i === item.correct ? "is-correct" : i === chosen ? "is-wrong" : "";
-                  const key = i === item.correct ? "&#10003;" : i === chosen ? "&#10005;" : String.fromCharCode(65 + i);
-                  const tag = i === chosen ? '<em>Your answer</em>' : "";
+                  const keyed = hasKey(item);
+                  const picked = isPicked(chosen, i);
+                  const isKey = keyed && isKeyOption(item, i);
+                  const cls = isKey ? "is-correct" : picked ? (keyed ? "is-wrong" : "is-picked") : "";
+                  const key = isKey ? "&#10003;" : picked && keyed ? "&#10005;" : String.fromCharCode(65 + i);
+                  const tag = picked ? '<em>Your answer</em>' : isKey && item.multi ? '<em>Missed</em>' : "";
                   return `<li class="${cls}"><span class="rv-key">${key}</span><span>${escapeHtml(text)}</span>${tag}</li>`;
                 })
                 .join("")}
@@ -500,20 +715,22 @@
   function renderStudyResult() {
     const n = order.length;
     const answered = answers.size;
-    const correct = correctCount();
     const remaining = n - answered;
-    const wrong = n - correct;
-    const pct = Math.round((correct / n) * 100);
+    const keyed = order.some((idx) => hasKey(sessionBank()[idx]));
+    const correct = correctCount();
+    const wrong = keyed ? n - correct : 0;
+    const pct = keyed ? Math.round((correct / n) * 100) : Math.round((answered / n) * 100);
     const taken = (finishedAt - startedAt) / 1000;
     el.resultView.innerHTML = `
       <div class="result-card study">
         ${remaining ? `<p class="result-note">Session ended early &mdash; ${remaining} question${remaining === 1 ? "" : "s"} not attempted.</p>` : ""}
+        ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so answers cannot be marked correct or wrong.</p>'}
         <div class="result-ring" style="--p:${pct}"><span>${pct}%</span></div>
         <h1>Study summary</h1>
-        <p class="result-sub">You scored ${correct} out of ${n}.${remaining ? " Questions not attempted are counted as wrong." : ""}</p>
+        <p class="result-sub">${keyed ? `You scored ${correct} out of ${n}.${remaining ? " Questions not attempted are counted as wrong." : ""}` : `You answered ${answered} of ${n} questions.`}</p>
         <div class="result-stats">
-          <div><strong class="good">${correct}</strong><span>Correct</span></div>
-          <div><strong class="bad">${wrong}</strong><span>Wrong</span></div>
+          ${keyed ? `<div><strong class="good">${correct}</strong><span>Correct</span></div>
+          <div><strong class="bad">${wrong}</strong><span>Wrong</span></div>` : `<div><strong class="good">${answered}</strong><span>Answered</span></div>`}
           <div><strong>${remaining}</strong><span>Not attempted</span></div>
           <div><strong>${formatTime(taken, taken >= 3600)}</strong><span>Time spent</span></div>
         </div>
@@ -530,21 +747,23 @@
   function renderResult() {
     if (mode === "study") return renderStudyResult();
     const n = order.length;
+    const keyed = order.some((idx) => hasKey(sessionBank()[idx]));
     const correct = correctCount();
     const unanswered = n - answers.size;
-    const wrong = n - correct;
-    const pct = Math.round((correct / n) * 100);
-    const ok = passed();
+    const wrong = keyed ? n - correct : 0;
+    const pct = keyed ? Math.round((correct / n) * 100) : Math.round(((n - unanswered) / n) * 100);
+    const ok = keyed && passed();
     const taken = Math.min((finishedAt - startedAt) / 1000, examSeconds);
     el.resultView.innerHTML = `
-      <div class="result-card ${ok ? "pass" : "fail"}">
+      <div class="result-card ${keyed ? (ok ? "pass" : "fail") : "study"}">
         ${timeUp ? '<p class="result-note">Time is up &mdash; your exam was submitted automatically.</p>' : ""}
+        ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so this session cannot be marked as a pass or fail.</p>'}
         <div class="result-ring" style="--p:${pct}"><span>${pct}%</span></div>
-        <h1>${ok ? "Passed" : "Not passed"}</h1>
-        <p class="result-sub">You scored ${correct} out of ${n}.${unanswered ? " Unanswered questions are counted as wrong." : ""} The pass mark is ${PASS_MARK}% (${Math.ceil((n * PASS_MARK) / 100)} correct).</p>
+        <h1>${keyed ? (ok ? "Passed" : "Not passed") : "Exam complete"}</h1>
+        <p class="result-sub">${keyed ? `You scored ${correct} out of ${n}.${unanswered ? " Unanswered questions are counted as wrong." : ""} The pass mark is ${PASS_MARK}% (${Math.ceil((n * PASS_MARK) / 100)} correct).` : `You answered ${n - unanswered} of ${n} questions.`}</p>
         <div class="result-stats">
-          <div><strong class="good">${correct}</strong><span>Correct</span></div>
-          <div><strong class="bad">${wrong}</strong><span>Wrong</span></div>
+          ${keyed ? `<div><strong class="good">${correct}</strong><span>Correct</span></div>
+          <div><strong class="bad">${wrong}</strong><span>Wrong</span></div>` : `<div><strong class="good">${n - unanswered}</strong><span>Answered</span></div>`}
           <div><strong>${unanswered}</strong><span>Unanswered</span></div>
           <div><strong>${formatTime(taken)}</strong><span>Time taken</span></div>
         </div>
@@ -632,6 +851,7 @@
 
   function render() {
     app.dataset.phase = phase;
+    watermark.hidden = phase === "select"; // only while answering questions or reviewing results
     app.dataset.activeMode = mode ?? "";
     app.dataset.submitted = submitted;
     el.modeView.hidden = phase !== "select";
@@ -651,7 +871,11 @@
     if (phase !== "quiz") return;
 
     el.position.textContent = `Q ${current + 1} / ${n}`;
-    el.question.textContent = q().text;
+    if (q().blanks) renderBlanks();
+    else el.question.textContent = q().text;
+    el.figure.hidden = !q().image;
+    if (q().image) el.figure.src = q().image;
+    else el.figure.removeAttribute("src");
     el.topicLabel.textContent = q().topic ? `${q().topic} · ${q().topicName}` : `${code} · ${title}`;
     el.diffChip.textContent = q().difficulty;
     el.diffChip.dataset.level = q().difficulty.toLowerCase();
@@ -686,7 +910,7 @@
     submitted = true;
     timeUp = auto;
     finishedAt = Date.now();
-    if (mode !== "mock") {
+    if (mode !== "mock" && order.some((idx) => hasKey(sessionBank()[idx]))) {
       answers.forEach((choice, id) => record(sessionBank().find((b) => b.id === id), choice));
       const correct = correctCount();
       store.lastExam = {
@@ -753,13 +977,6 @@
   app.addEventListener("click", async (e) => {
     if (e.target.closest(".modal-backdrop")) return;
 
-    const exit = e.target.closest('[data-el="exit"]');
-    if (exit && examRunning()) {
-      e.preventDefault();
-      if (await confirmLeaveExam()) location.href = exit.href;
-      return;
-    }
-
     const target = e.target.closest("[data-pick-mode], [data-filter], [data-review-filter], [data-option], [data-action], [data-goto], [data-topic]");
     if (!target) return;
 
@@ -788,19 +1005,49 @@
     } else if (target.dataset.option !== undefined) {
       const item = q();
       if (isRevealed(item)) return;
-      answers.set(item.id, Number(target.dataset.option));
+      const i = Number(target.dataset.option);
+      if (item.multi) {
+        const source = mode === "study" ? drafts.get(item.id) : answers.get(item.id);
+        const next = new Set(source ?? []);
+        next.has(i) ? next.delete(i) : next.add(i);
+        const list = [...next].sort((a, b) => a - b);
+        if (mode === "study") drafts.set(item.id, list);
+        else if (list.length) answers.set(item.id, list);
+        else answers.delete(item.id);
+        render();
+        return;
+      }
+      answers.set(item.id, i);
       if (mode === "study") {
         record(item, answers.get(item.id));
         saveStore();
       }
       render();
-      if (mode === "study" && answers.get(item.id) !== item.correct) showFeedback();
+      if (mode === "study" && !isRight(item, answers.get(item.id))) showFeedback();
     } else if (target.dataset.goto !== undefined) {
       if (phase !== "quiz") phase = "quiz";
       go(Number(target.dataset.goto));
       setDrawer(false);
     } else {
       switch (target.dataset.action) {
+        case "logout": e.preventDefault(); window.ATPL_AUTH.logout(); break;
+        case "check-answer": {
+          const item = q();
+          const picks = drafts.get(item.id) ?? (item.short ? "" : []);
+          const complete = item.short
+            ? String(picks).trim() !== ""
+            : item.blanks
+            ? item.blanks.every((_, k) => Number.isInteger(picks[k]))
+            : picks.length > 0;
+          if (!complete || isRevealed(item)) break;
+          answers.set(item.id, item.short ? picks.trim() : picks);
+          drafts.delete(item.id);
+          record(item, answers.get(item.id));
+          saveStore();
+          render();
+          if (!isRight(item, answers.get(item.id))) showFeedback();
+          break;
+        }
         case "prev": go(current - 1); break;
         case "next": go(current + 1); break;
         case "menu": setDrawer(true); break;
@@ -863,6 +1110,38 @@
     }
   });
 
+  app.addEventListener("input", (e) => {
+    const box = e.target.closest("input[data-short]");
+    if (!box || phase !== "quiz") return;
+    const item = q();
+    if (!item.short || isRevealed(item)) return;
+    if (mode === "study") {
+      drafts.set(item.id, box.value);
+      const check = app.querySelector('[data-action="check-answer"]');
+      if (check) check.disabled = !box.value.trim();
+    } else {
+      if (box.value.trim()) answers.set(item.id, box.value.trim());
+      else answers.delete(item.id);
+      el.progress.style.width = `${(answers.size / order.length) * 100}%`;
+      renderDrawer();
+    }
+  });
+
+  app.addEventListener("change", (e) => {
+    const select = e.target.closest("select[data-blank]");
+    if (!select || phase !== "quiz") return;
+    const item = q();
+    if (!item.blanks || isRevealed(item)) return;
+    const k = Number(select.dataset.blank);
+    const picks = [...(currentPicks(item) ?? item.blanks.map(() => null))];
+    picks[k] = select.value === "" ? null : Number(select.value);
+    if (mode === "study") drafts.set(item.id, picks);
+    else if (picks.some(Number.isInteger)) answers.set(item.id, picks);
+    else answers.delete(item.id);
+    render();
+    el.question.querySelector(`select[data-blank="${k}"]`)?.focus();
+  });
+
   document.addEventListener("keydown", (e) => {
     if (app.classList.contains("modal-open")) {
       if (e.key === "Escape") confirmDialog.cancel?.();
@@ -870,6 +1149,11 @@
     }
     if (e.key === "Escape") setDrawer(false);
     if (phase !== "quiz") return;
+    if (e.target.matches?.("input[data-short]") && e.key === "Enter") {
+      app.querySelector('[data-action="check-answer"]:not(:disabled)')?.click();
+      return;
+    }
+    if (e.target.closest?.("select, input, textarea")) return; // keys belong to the dropdown or box
     if (e.key === "ArrowRight") go(current + 1);
     if (e.key === "ArrowLeft") go(current - 1);
     const n = Number(e.key);
