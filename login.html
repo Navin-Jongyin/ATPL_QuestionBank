@@ -9,7 +9,7 @@
 <body class="login-page">
   <main class="login-wrap">
     <form class="login-card" id="login-form" novalidate>
-      <a class="brand" href="login.html"><span class="brand-mark">ATPL</span> Question Bank</a>
+      <a class="brand" href="login.html"><span class="brand-mark">AP134</span> Question Bank</a>
       <h1>Log in</h1>
       <p class="login-sub">Use your student ID and password.</p>
 
@@ -59,7 +59,13 @@
         if (!user) {
           showError("Incorrect ID or password.");
         } else {
-          localStorage.setItem(KEY, JSON.stringify({ id: user.id, name: user.name, at: Date.now() }));
+          localStorage.setItem(KEY, JSON.stringify({ id: user.id, name: user.name, role: user.role, at: Date.now() }));
+          // Admins get the admin key for the admin page; everyone else must not keep one.
+          if (user.adminKey) localStorage.setItem("atpl-admin-key", user.adminKey);
+          else localStorage.removeItem("atpl-admin-key");
+          // The access key opens the question banks.
+          if (user.accessKey) localStorage.setItem("atpl-access-key", user.accessKey);
+          else localStorage.removeItem("atpl-access-key");
           location.replace(nextUrl());
           return;
         }

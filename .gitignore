@@ -1,2 +1,8 @@
 # Student passwords: kept on this computer only, uploaded with scripts/upload_students.py
 data/ap134_data.json
+# Admin key for Firestore (scripts/upload_students.py --setup). Never publish.
+data/admin_key.txt
+# Question banks and figures: kept on this computer, served from Firebase
+# (node scripts/upload_banks.mjs). Never publish them with the site.
+data/*.json
+images/022/

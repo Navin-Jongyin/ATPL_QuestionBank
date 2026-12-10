@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en" data-require-role="admin">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin – ATPL Question Bank</title>
+  <script src="js/auth.js"></script>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/subjects.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="container nav" aria-label="Main">
+      <a class="brand" href="index.html"><span class="brand-mark">AP134</span> Question Bank</a>
+      <div class="nav-right">
+      </div>
+    </nav>
+  </header>
+
+  <main class="admin-main">
+    <div class="container">
+      <h1>Admin</h1>
+      <p class="admin-lead">Manage student logins and see the question banks.</p>
+
+      <p class="admin-msg" data-admin-msg hidden></p>
+
+      <section class="admin-card admin-wide" data-admin-locked hidden>
+        <h2>Student management is locked</h2>
+        <p>Log out and log in again to unlock it. If that does not help, your account has no admin access yet:
+          another admin can set it up by changing your role to admin.</p>
+        <details>
+          <summary>Use the admin key instead</summary>
+          <form class="admin-form" data-unlock>
+            <input name="adminKey" type="password" autocomplete="off" placeholder="Admin key (data/admin_key.txt)" required>
+            <button type="submit" class="btn btn-primary">Unlock</button>
+          </form>
+        </details>
+      </section>
+
+      <div data-admin-tools hidden>
+        <section class="admin-card admin-wide">
+          <h2>Subjects</h2>
+          <p>Locked subjects are shown as locked on the home page and students cannot open them. Admins still can.</p>
+          <div class="subject-locks" data-subject-locks></div>
+        </section>
+
+        <section class="admin-card admin-wide">
+          <div class="admin-head">
+            <h2>Students <small data-count></small></h2>
+          </div>
+          <div class="admin-scroll">
+            <table class="admin-table admin-students">
+              <thead><tr><th>ID</th><th>Name</th><th>Role</th><th></th></tr></thead>
+              <tbody data-students></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="admin-card admin-wide">
+          <h2>Add a student</h2>
+          <form class="admin-form" data-add>
+            <input name="newId" placeholder="ID" autocapitalize="characters" required>
+            <input name="newName" placeholder="Full name" required>
+            <input name="newPassword" placeholder="Password" required>
+            <select name="newRole"><option value="user">user</option><option value="admin">admin</option></select>
+            <button type="submit" class="btn btn-primary">Add</button>
+          </form>
+        </section>
+      </div>
+
+      <div class="admin-grid">
+        <section class="admin-card">
+          <h2>Your account</h2>
+          <table class="admin-table">
+            <tr><th>Name</th><td data-me="name"></td></tr>
+            <tr><th>ID</th><td data-me="id"></td></tr>
+            <tr><th>Role</th><td data-me="role"></td></tr>
+          </table>
+        </section>
+
+        <section class="admin-card">
+          <h2>Question banks</h2>
+          <table class="admin-table">
+            <thead><tr><th>Subject</th><th>Questions</th></tr></thead>
+            <tbody data-banks><tr><td colspan="2">Loading&hellip;</td></tr></tbody>
+          </table>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="js/admin.js"></script>
+  <script>
+    (async function () {
+      const auth = await window.ATPL_AUTH_READY;
+      if (!auth) return;
+      for (const cell of document.querySelectorAll("[data-me]")) cell.textContent = auth.user[cell.dataset.me];
+
+      // Question banks in Firestore (scripts/upload_banks.mjs), read with the access key.
+      const banks = [
+        ["010 Air Law", "010"],
+        ["022 Instrumentation", "022"],
+        ["081 Principles of Flight", "081"],
+        ["081 Mock exam", "081-mock"],
+      ];
+      const access = localStorage.getItem("atpl-access-key");
+      const rows = await Promise.all(
+        banks.map(async ([label, id]) => {
+          try {
+            if (!access) throw new Error("no access key");
+            const res = await fetch(
+              "https://firestore.googleapis.com/v1/projects/ap-134/databases/(default)/documents/qbank/" +
+                `${encodeURIComponent(access)}/banks/${id}?key=AIzaSyBCgw7duktlE-KllCo0PSaxye_yN-NncNE`
+            );
+            if (!res.ok) throw new Error(res.status);
+            const data = JSON.parse((await res.json()).fields.json.stringValue);
+            return [label, (Array.isArray(data) ? data : data.questions ?? []).length];
+          } catch {
+            return [label, "could not load"];
+          }
+        })
+      );
+      const body = document.querySelector("[data-banks]");
+      body.textContent = "";
+      for (const [label, count] of rows) {
+        const tr = body.insertRow();
+        tr.insertCell().textContent = label;
+        tr.insertCell().textContent = count;
+      }
+    })();
+  </script>
+</body>
+</html>

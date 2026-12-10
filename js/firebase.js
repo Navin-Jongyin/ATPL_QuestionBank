@@ -1,5 +1,5 @@
 // Firebase setup for the login page. Student records live in Firestore at
-// students/<ID> (name, salt, passwordHash); see scripts/upload_students.py.
+// students/<ID> (name, salt, passwordHash, role); see scripts/upload_students.py.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
 import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore-lite.js";
 
@@ -16,18 +16,55 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+export const db = getFirestore(app);
 
-async function sha256Hex(text) {
+export async function sha256Hex(text) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// Returns { id, name } if the ID and password match a student, otherwise null.
+// Secrets sealed with a student's own password are kept in their record:
+//   accessKeyBox  the student access key, needed to read the question banks
+//   adminKeyBox   the admin key (admins only), needed for the admin page
+// Logging in unlocks them with the password the student typed.
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+async function boxKey(password, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+  );
+}
+
+export async function sealSecret(secret, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await boxKey(password, salt), new TextEncoder().encode(secret));
+  return { salt: b64(salt), iv: b64(iv), data: b64(data) };
+}
+
+async function openSecret(box, password) {
+  try {
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: unb64(box.iv) }, await boxKey(password, unb64(box.salt)), unb64(box.data)
+    );
+    return new TextDecoder().decode(plain);
+  } catch {
+    return null;
+  }
+}
+
+// Returns { id, name, role, accessKey, adminKey } if the ID and password match
+// a student, otherwise null. A key is null if the record has no box for it.
 export async function checkLogin(id, password) {
   const snap = await getDoc(doc(db, "students", id));
   if (!snap.exists()) return null;
-  const { name, salt, passwordHash } = snap.data();
+  const { name, salt, passwordHash, role, adminKeyBox, accessKeyBox } = snap.data();
   if ((await sha256Hex(salt + password)) !== passwordHash) return null;
-  return { id, name };
+  const isAdmin = role === "admin";
+  const accessKey = accessKeyBox ? await openSecret(accessKeyBox, password) : null;
+  const adminKey = isAdmin && adminKeyBox ? await openSecret(adminKeyBox, password) : null;
+  return { id, name, role: role || "user", accessKey, adminKey };
 }

@@ -1,15 +1,62 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Student logins. The login page may read ONE student record by its ID
-    // (students/AS0044), but nobody can list all students or change anything
-    // from the website. Edit students in the Firebase console instead.
-    match /students/{id} {
-      allow get: if true;
-      allow list, create, update, delete: if false;
+    // The admin key lives in config/admin, which nobody can read. Knowing the key
+    // is what makes someone an admin: Firebase checks it here, on its servers.
+    function adminKey() {
+      return get(/databases/$(database)/documents/config/admin).data.key;
     }
 
-    // Everything else is closed.
+    // The student access key: question banks live under qbank/<access key>, so
+    // only someone who has it (unlocked at login) can read them. It is stored in
+    // the admin area, at vault/<admin key>/meta/access.
+    function accessKey() {
+      return get(/databases/$(database)/documents/vault/$(adminKey())/meta/access).data.key;
+    }
+
+    // An admin change to a student must be written together with a record at
+    // vault/<admin key>/ops/<op>, stamped with this exact request time. Only
+    // someone who knows the key can write there, and an old op cannot be reused.
+    function adminOp(op) {
+      return op is string &&
+        getAfter(/databases/$(database)/documents/vault/$(adminKey())/ops/$(op)).data.at == request.time;
+    }
+
+    // Student logins: the login page may read ONE student record by its ID, but
+    // nobody can list all students. Only admins (see above) can change them.
+    match /students/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if request.resource.data.keys().hasOnly(['name', 'salt', 'passwordHash', 'role', 'op', 'adminKeyBox', 'accessKeyBox'])
+        && adminOp(request.resource.data.op);
+      allow delete: if adminOp('delete-' + id);
+    }
+
+    // Which subjects are locked: everyone may read it (the home page and the
+    // subject pages need it); only admins can change it.
+    match /settings/subjects {
+      allow get: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['locked', 'op'])
+        && request.resource.data.locked is map
+        && adminOp(request.resource.data.op);
+    }
+
+    // Question banks: qbank/<access key>/banks/<bank id>, e.g. banks/022. Read
+    // with the access key; changed only by admins.
+    match /qbank/{key}/banks/{bank} {
+      allow get: if key == accessKey();
+      allow create, update: if key == accessKey()
+        && request.resource.data.keys().hasOnly(['json', 'op'])
+        && adminOp(request.resource.data.op);
+    }
+
+    // Admin area, only reachable with the admin key in the path: the student
+    // list shown on the admin page (vault/<key>/students) and the ops above.
+    match /vault/{key}/{document=**} {
+      allow read, write: if key == adminKey();
+    }
+
+    // Everything else, including config/admin, is closed.
     match /{document=**} {
       allow read, write: if false;
     }

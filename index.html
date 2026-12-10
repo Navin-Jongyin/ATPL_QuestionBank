@@ -6,11 +6,12 @@
   <title>ATPL Question Bank – Practise for your ATPL exams</title>
   <script src="js/auth.js"></script>
   <link rel="stylesheet" href="css/style.css">
+  <script src="js/subjects.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <nav class="container nav" aria-label="Main">
-      <a class="brand" href="index.html"><span class="brand-mark">ATPL</span> Question Bank</a>
+      <a class="brand" href="index.html"><span class="brand-mark">AP134</span> Question Bank</a>
       <div class="nav-right">
       </div>
     </nav>
@@ -25,8 +26,8 @@
         <a class="btn btn-primary" href="#subjects">Choose a subject</a>
         <div class="stats">
           <div class="stat"><strong>13</strong><span>Subjects</span></div>
-          <div class="stat"><strong>3</strong><span>Unlocked</span></div>
-          <div class="stat"><strong>600</strong><span>Questions</span></div>
+          <div class="stat"><strong data-stat="unlocked">3</strong><span>Unlocked</span></div>
+          <div class="stat"><strong data-stat="questions">600</strong><span>Questions</span></div>
           <div class="stat"><strong>Instant</strong><span>Answer feedback</span></div>
         </div>
       </div>
@@ -36,10 +37,10 @@
       <div class="container">
         <div class="section-head">
           <h2>Select a subject</h2>
-          <p>Air Law, Instrumentation and Principles of Flight are available now. More subjects are coming soon.</p>
+          <p>Choose a subject to practise. More subjects are coming soon.</p>
         </div>
         <div class="subject-grid">
-        <a class="subject-card s-010" href="subjects/air-law.html">
+        <a class="subject-card s-010" href="subjects/air-law.html" data-subject="010" data-count="200">
           <span class="card-badge">Available</span>
           <span class="subject-code">010</span>
           <h3>Air Law</h3>
@@ -58,7 +59,7 @@
             <span class="lock">Locked</span>
           </div>
         </div>
-        <a class="subject-card s-022" href="subjects/instrumentation.html">
+        <a class="subject-card s-022" href="subjects/instrumentation.html" data-subject="022" data-count="200">
           <span class="card-badge">Available</span>
           <span class="subject-code">022</span>
           <h3>Instrumentation</h3>
@@ -140,7 +141,7 @@
             <span class="lock">Locked</span>
           </div>
         </div>
-        <a class="subject-card s-081" href="subjects/principles-of-flight.html">
+        <a class="subject-card s-081" href="subjects/principles-of-flight.html" data-subject="081" data-count="200">
           <span class="card-badge">Available</span>
           <span class="subject-code">081</span>
           <h3>Principles of Flight</h3>

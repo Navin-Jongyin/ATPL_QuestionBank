@@ -33,14 +33,40 @@
   const title = root.dataset.title ?? document.title;
   const status = root.querySelector("[data-quiz-status]");
 
+  // Subjects locked by an admin (js/subjects.js): students cannot open them.
+  const locks = (await window.ATPL_LOCKS) ?? {};
+  if (locks[code] && auth.user.role !== "admin") {
+    root.classList.add("subject-closed");
+    root.innerHTML = `<h1>${escapeHtml(title)} is locked</h1>
+      <p>This subject is not available right now. Please check again later.</p>
+      <a class="btn btn-primary" href="../index.html">Back to subjects</a>`;
+    return;
+  }
+
+  // Question banks live in Firestore at qbank/<access key>/banks/<id>
+  // (scripts/upload_banks.mjs). The access key is unlocked at login.
+  const loadBank = async (id) => {
+    const access = localStorage.getItem("atpl-access-key");
+    if (!access) throw new Error("no-access");
+    const res = await fetch(
+      "https://firestore.googleapis.com/v1/projects/ap-134/databases/(default)/documents/qbank/" +
+        `${encodeURIComponent(access)}/banks/${encodeURIComponent(id)}?key=AIzaSyBCgw7duktlE-KllCo0PSaxye_yN-NncNE`,
+      { cache: "no-store" }
+    );
+    if (res.status === 403) throw new Error("no-access");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return JSON.parse((await res.json()).fields.json.stringValue);
+  };
+
   let raw;
   try {
-    const res = await fetch(root.dataset.bank);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    raw = await res.json();
+    raw = await loadBank(root.dataset.bank);
   } catch (err) {
     if (status) {
-      status.textContent = `Could not load the question bank (${err.message}). Open the site through a web server, e.g. python3 -m http.server.`;
+      status.textContent =
+        err.message === "no-access"
+          ? "Your login cannot open the questions. Log out and log in again; if that does not help, ask an admin to reset your password."
+          : `Could not load the question bank (${err.message}). Check your internet connection and reload the page.`;
     }
     return;
   }
@@ -70,16 +96,14 @@
       topic: q.topic || code,
       topicName: q.topicName || title,
       difficulty: q.difficulty ?? "",
-      image: q.image ? new URL(q.image, new URL(root.dataset.bank, location.href)).href : "",
+      image: q.image ?? "", // embedded as a data: URL by scripts/upload_banks.mjs
     }));
 
   const bank = mapBank(asList(raw));
   let mockBank = [];
   if (root.dataset.mock) {
     try {
-      const res = await fetch(root.dataset.mock);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      mockBank = mapBank(asList(await res.json()));
+      mockBank = mapBank(asList(await loadBank(root.dataset.mock)));
     } catch (err) {
       console.warn("Could not load mock exam bank:", err);
     }
