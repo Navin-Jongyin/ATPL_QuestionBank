@@ -40,7 +40,7 @@
       <div data-admin-tools hidden>
         <section class="admin-card admin-wide">
           <h2>Subjects</h2>
-          <p>Locked subjects are shown as locked on the home page and students cannot open them. Admins still can.</p>
+          <p>Locked subjects are shown as locked on the home page and students cannot open them. Admins still can. Click a subject to change how many questions Exam Mode has.</p>
           <div class="subject-locks" data-subject-locks></div>
         </section>
 
@@ -109,7 +109,6 @@
         ["010 Air Law", "010"],
         ["022 Instrumentation", "022"],
         ["081 Principles of Flight", "081"],
-        ["081 Mock exam", "081-mock"],
       ];
       const access = localStorage.getItem("atpl-access-key");
       const rows = await Promise.all(

@@ -5,8 +5,7 @@
   if (!auth) return;
   const userName = auth.user.name;
 
-  const EXAM_SIZE = 50;
-  const EXAM_SECONDS = 60 * 60;
+  const SECONDS_PER_QUESTION = 72; // 50 questions in 60 minutes
   const PASS_MARK = 75;
   const ICONS = {
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -42,6 +41,9 @@
       <a class="btn btn-primary" href="../index.html">Back to subjects</a>`;
     return;
   }
+
+  // Number of Exam Mode questions, set per subject by an admin.
+  const EXAM_SIZE = ((await window.ATPL_EXAM_SIZES) ?? {})[code] ?? window.ATPL_DEFAULT_EXAM_SIZE;
 
   // Question banks live in Firestore at qbank/<access key>/banks/<id>
   // (scripts/upload_banks.mjs). The access key is unlocked at login.
@@ -191,7 +193,7 @@
     return bank.map((_, i) => i).filter((i) => selected.has(bank[i].topic) && matchesFilter(bank[i]));
   };
   const examSizeFor = (n) => Math.min(EXAM_SIZE, n);
-  const examSecondsFor = (n) => Math.round((EXAM_SECONDS * n) / EXAM_SIZE / 60) * 60;
+  const examSecondsFor = (n) => Math.max(1, Math.round((SECONDS_PER_QUESTION * n) / 60)) * 60;
 
   // phase: "select" (subject dashboard) | "quiz" (answering or reviewing) | "result" (score)
   let mode = null;
@@ -204,7 +206,7 @@
   let startedAt = 0;
   let endsAt = 0;
   let finishedAt = 0;
-  let examSeconds = EXAM_SECONDS;
+  let examSeconds = 0;
   let reviewFilter = null;
   let drafts = new Map(); // study mode: multiple select / blank picks not yet checked
 

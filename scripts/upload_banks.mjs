@@ -22,7 +22,6 @@ const BANKS = {
   "010": "data/010_air_law_question_bank.json",
   "022": "data/022_instrumentation_question_bank.json",
   "081": "data/081_principle_of_flight_question_bank.json",
-  "081-mock": "data/081_principles_of_flight_mock_exam.json",
 };
 
 const API_KEY = "AIzaSyBCgw7duktlE-KllCo0PSaxye_yN-NncNE";

@@ -32,12 +32,14 @@ service cloud.firestore {
       allow delete: if adminOp('delete-' + id);
     }
 
-    // Which subjects are locked: everyone may read it (the home page and the
+    // Which subjects are locked and how many questions Exam Mode has: everyone may read it (the home page and the
     // subject pages need it); only admins can change it.
     match /settings/subjects {
       allow get: if true;
-      allow create, update: if request.resource.data.keys().hasOnly(['locked', 'op'])
+      allow create, update: if request.resource.data.keys().hasOnly(['locked', 'examSizes', 'op'])
         && request.resource.data.locked is map
+        && (!('examSizes' in request.resource.data)
+          || (request.resource.data.examSizes is map && request.resource.data.examSizes.size() <= 20))
         && adminOp(request.resource.data.op);
     }
 

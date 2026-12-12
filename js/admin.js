@@ -52,36 +52,74 @@ async function commit(id, studentFields, rosterFields, { remove = false } = {}) 
   await batch.commit();
 }
 
-// Subject locks: settings/subjects { locked: { code: true } }, changed together
-// with an op record, like student changes.
+// Subject settings: settings/subjects { locked: { code: true }, examSizes: { code: 44 } },
+// changed together with an op record, like student changes.
 let locks = {};
+let examSizes = {}; // number of Exam Mode questions; missing = the default
 
-async function loadLocks() {
+async function loadSubjectSettings() {
   const snap = await getDoc(doc(db, "settings", "subjects"));
-  locks = { ...(snap.exists() ? snap.data().locked : {}) };
+  const data = snap.exists() ? snap.data() : {};
+  locks = { ...data.locked };
+  examSizes = { ...data.examSizes };
 }
 
-async function saveLocks(next) {
+// Merges, so saving the locks leaves the exam sizes alone. The rules need
+// "locked" to be there, so it is always sent.
+async function saveSubjectSettings(fields) {
   const batch = writeBatch(db);
   const op = randomHex(8);
   batch.set(doc(db, "vault", key, "ops", op), { at: serverTimestamp() });
-  batch.set(doc(db, "settings", "subjects"), { locked: next, op });
+  batch.set(doc(db, "settings", "subjects"), { locked: locks, ...fields, op }, { merge: true });
   await batch.commit();
+}
+
+async function saveLocks(next) {
+  await saveSubjectSettings({ locked: next });
   locks = next;
 }
+
+// Sets one subject's number; the others are kept as they are in Firestore.
+async function saveExamSizes(code, size) {
+  await loadSubjectSettings(); // do not send back locks or numbers another admin has changed since
+  const next = { ...examSizes, [code]: size };
+  await saveSubjectSettings({ examSizes: next });
+  examSizes = next;
+}
+
+// One expandable row per subject: the summary shows the lock switch and the
+// number of Exam Mode questions; opening it shows the form to change that number.
+const openSubjects = new Set(); // keep opened subjects open after saving
+const sizeDrafts = {}; // numbers typed but not saved yet, kept when the page redraws
 
 function renderLocks() {
   const box = $("[data-subject-locks]");
   box.textContent = "";
   for (const { code, name } of window.ATPL_SUBJECTS) {
     const locked = Boolean(locks[code]);
-    const row = document.createElement("label");
-    row.className = `subject-lock${locked ? " is-locked" : ""}`;
-    row.innerHTML = `<span class="subject-lock-name"><strong></strong> <span></span></span>
-      <span class="subject-lock-state">${locked ? "Locked" : "Unlocked"}</span>
-      <input type="checkbox" role="switch" data-lock="${code}"${locked ? "" : " checked"} aria-label="${name} unlocked">`;
+    const size = examSizes[code] ?? window.ATPL_DEFAULT_EXAM_SIZE;
+    const row = document.createElement("details");
+    row.className = `student-item subject-lock${locked ? " is-locked" : ""}`;
+    row.open = openSubjects.has(code);
+    row.addEventListener("toggle", () => (row.open ? openSubjects.add(code) : openSubjects.delete(code)));
+    row.innerHTML = `
+      <summary>
+        <span class="subject-lock-name"><strong></strong> <span></span></span>
+        <span class="role-badge">${size} exam questions</span>
+        <span class="subject-lock-state">${locked ? "Locked" : "Unlocked"}</span>
+        <input type="checkbox" role="switch" class="subject-switch" data-lock="${code}"${locked ? "" : " checked"} aria-label="${name} unlocked">
+      </summary>
+      <form class="student-form student-body" data-exam-size="${code}">
+        <label>Exam Mode questions
+          <input name="size" type="number" min="1" max="500" step="1" required>
+        </label>
+        <button type="submit" class="admin-link">Save</button>
+        <p class="admin-hint">The time limit follows the number: 72 seconds per question, so 50 questions is 60 minutes.
+          If the question bank has fewer questions, all of them are used.</p>
+      </form>`;
     row.querySelector("strong").textContent = code;
-    row.querySelector("span span").textContent = name;
+    row.querySelector(".subject-lock-name span").textContent = name;
+    row.querySelector('input[name="size"]').value = sizeDrafts[code] ?? size;
     box.append(row);
   }
 }
@@ -128,14 +166,14 @@ function renderResults() {
     const mine = results[s.id] ?? {};
     const tr = body.insertRow();
     const who = tr.insertCell();
-    who.textContent = s.id;
-    who.title = s.name;
+    who.textContent = s.name || s.id;
+    who.title = s.id;
     for (const { code, name } of subjects) {
       const value = mine[code] ?? "";
       const select = document.createElement("select");
       select.className = value ? `is-${value}` : "";
       select.dataset.result = `${s.id}:${code}`;
-      select.setAttribute("aria-label", `${s.id} ${name}`);
+      select.setAttribute("aria-label", `${s.name || s.id} ${name}`);
       for (const [v, label] of [["", "–"], ["pass", "Passed"], ["fail", "Failed"]]) select.add(new Option(label, v, false, v === value));
       const cell = tr.insertCell();
       cell.append(select);
@@ -157,7 +195,8 @@ $("[data-results-body]").addEventListener("change", (e) => {
   if (!select) return;
   const [id, code] = select.dataset.result.split(":");
   const label = { pass: "Passed", fail: "Failed", "": "not taken" }[select.value];
-  run(() => saveResult(id, code, select.value), `${id} ${code}: ${label}.`);
+  const who = students.find((s) => s.id === id)?.name || id;
+  run(() => saveResult(id, code, select.value), `${who} ${code}: ${label}.`);
 });
 
 // Sort by the number in the ID (AS0044, AJ0045, ... WT0067), then by the ID.
@@ -245,7 +284,7 @@ async function run(task, success) {
 async function unlock(candidate) {
   key = candidate;
   try {
-    await Promise.all([loadStudents(), loadLocks(), loadAccessKey()]);
+    await Promise.all([loadStudents(), loadSubjectSettings(), loadAccessKey()]);
     await loadResults();
     localStorage.setItem(KEY_STORE, key);
     message("");
@@ -264,6 +303,31 @@ $("[data-subject-locks]").addEventListener("change", (e) => {
   const next = { ...locks, [code]: !input.checked };
   const name = window.ATPL_SUBJECTS.find((s) => s.code === code).name;
   run(() => saveLocks(next), `${code} ${name} is now ${next[code] ? "locked" : "unlocked"}.`);
+});
+
+// A click on the switch changes the lock without opening or closing the row.
+$("[data-subject-locks]").addEventListener("click", (e) => {
+  const input = e.target.closest("input[data-lock]");
+  if (!input) return;
+  const row = input.closest("details");
+  const wasOpen = row.open;
+  setTimeout(() => (row.open = wasOpen));
+});
+
+$("[data-subject-locks]").addEventListener("input", (e) => {
+  const form = e.target.closest("form[data-exam-size]");
+  if (form) sizeDrafts[form.dataset.examSize] = e.target.value;
+});
+
+$("[data-subject-locks]").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = e.target.dataset.examSize;
+  const size = e.target.elements.size.valueAsNumber;
+  const name = window.ATPL_SUBJECTS.find((s) => s.code === code).name;
+  run(async () => {
+    await saveExamSizes(code, size);
+    delete sizeDrafts[code];
+  }, `${code} ${name}: Exam Mode now has ${size} questions.`);
 });
 
 $("[data-unlock]").addEventListener("submit", (e) => {

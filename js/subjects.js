@@ -1,8 +1,10 @@
-// Subject locks set by admins on the admin page, stored in Firestore at
-// settings/subjects as { locked: { "022": true, ... } }. Missing = unlocked.
+// Subject settings set by admins on the admin page, stored in Firestore at
+// settings/subjects as { locked: { "022": true, ... }, examSizes: { "010": 44, ... } }.
+// Missing = unlocked, and ATPL_DEFAULT_EXAM_SIZE questions in Exam Mode.
 //   window.ATPL_SUBJECTS  the subjects that have questions (for the admin page)
 //   window.ATPL_CAAT_SUBJECTS  all 13 subjects, for the CAAT exam results
 //   window.ATPL_LOCKS     promise of { code: true } for locked subjects
+//   window.ATPL_EXAM_SIZES  promise of { code: number of Exam Mode questions }
 // On the home page it also marks locked subject cards and updates the stats.
 (function () {
   window.ATPL_SUBJECTS = [
@@ -28,19 +30,25 @@
     { code: "090", name: "Communications" },
   ];
 
+  window.ATPL_DEFAULT_EXAM_SIZE = 50;
+
   const URL_ = "https://firestore.googleapis.com/v1/projects/ap-134/databases/(default)/documents/settings/subjects"
     + "?key=AIzaSyBCgw7duktlE-KllCo0PSaxye_yN-NncNE";
 
-  window.ATPL_LOCKS = fetch(URL_, { cache: "no-store" })
+  const settings = fetch(URL_, { cache: "no-store" })
     .then((res) => (res.status === 404 ? {} : res.json()))
-    .then((doc) => {
-      const fields = doc?.fields?.locked?.mapValue?.fields ?? {};
-      return Object.fromEntries(Object.entries(fields).filter(([, v]) => v.booleanValue).map(([code]) => [code, true]));
-    })
+    .then((doc) => doc?.fields ?? {})
     .catch((err) => {
-      console.warn("Could not load subject locks:", err);
+      console.warn("Could not load subject settings:", err);
       return {};
     });
+  const entriesOf = (field) => Object.entries(field?.mapValue?.fields ?? {});
+
+  window.ATPL_LOCKS = settings.then((fields) =>
+    Object.fromEntries(entriesOf(fields.locked).filter(([, v]) => v.booleanValue).map(([code]) => [code, true])));
+
+  window.ATPL_EXAM_SIZES = settings.then((fields) =>
+    Object.fromEntries(entriesOf(fields.examSizes).map(([code, v]) => [code, Number(v.integerValue)]).filter(([, n]) => n >= 1)));
 
   async function markCards() {
     const cards = document.querySelectorAll(".subject-card[data-subject]");
