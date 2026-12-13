@@ -1,6 +1,8 @@
 (async function () {
   const root = document.querySelector("[data-quiz]");
   if (!root) return;
+  // Resolve sound files against this script's URL (only readable before the first await).
+  const scriptSrc = document.currentScript?.src || location.href;
   const auth = await window.ATPL_AUTH_READY; // set up by js/auth.js from the saved login
   if (!auth) return;
   const userName = auth.user.name;
@@ -16,10 +18,32 @@
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
     exam: '<path d="M9 3h6v3H9z"/><path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2"/><path d="M9 13l2 2 4-4"/>',
+    soundOn: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+    soundOff: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
     mock: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v2h6V3M8 10h8M8 14h8M8 18h5"/>',
   };
   const icon = (name, size = 22) =>
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  // Answer sounds: Yedke when right, Tumtum when wrong. Muting is remembered per browser.
+  const SOUND_KEY = "atpl-sound-pref"; // new key so choices saved by the old always-on version are ignored
+  const sounds = {
+    right: new Audio(new URL("../sound/Yedke.mp3", scriptSrc).href),
+    wrong: new Audio(new URL("../sound/Tumtum.mp3", scriptSrc).href),
+  };
+  Object.values(sounds).forEach((a) => (a.preload = "auto"));
+  // Muted by default; while muted, a hint always suggests turning sound on.
+  let muted = localStorage.getItem(SOUND_KEY) !== "0";
+  let hintDismissed = false; // tapping the hint hides it until the page is opened again
+  const playSound = (name) => {
+    if (muted) return;
+    Object.values(sounds).forEach((a) => { a.pause(); a.currentTime = 0; });
+    sounds[name].play().catch(() => {});
+  };
+  const soundButton = () =>
+    `<button type="button" class="icon-btn" data-action="toggle-sound" aria-pressed="${muted}" aria-label="${muted ? "Unmute sounds" : "Mute sounds"}" title="${muted ? "Unmute sounds" : "Mute sounds"}">${icon(muted ? "soundOff" : "soundOn")}</button>` +
+    (muted && !hintDismissed
+      ? `<button type="button" class="sound-hint" data-action="dismiss-sound-hint" aria-label="Dismiss: turn on sound for a better experience">${icon("soundOn", 16)}<span>Turn on sound for a better experience</span></button>`
+      : "");
   const escapeHtml = (s) =>
     s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const formatTime = (totalSeconds, withHours = false) => {
@@ -266,7 +290,10 @@
     <header class="exam-top">
       <a class="icon-btn exam-back" href="../index.html" aria-label="Back to subjects">${icon("back")}</a>
       <div class="exam-title"><span>${escapeHtml(code)}</span>${escapeHtml(title)}</div>
-      <button type="button" class="icon-btn" data-action="menu" aria-label="Open question list">${icon("menu")}</button>
+      <div class="exam-top-actions">
+        <span data-el="soundBtn">${soundButton()}</span>
+        <button type="button" class="icon-btn" data-action="menu" aria-label="Open question list">${icon("menu")}</button>
+      </div>
       <div class="exam-progress" aria-hidden="true"><span data-el="progress"></span></div>
     </header>
 
@@ -1058,6 +1085,7 @@
         saveStore();
       }
       render();
+      if (mode === "study" && hasKey(item)) playSound(isRight(item, answers.get(item.id)) ? "right" : "wrong");
       if (mode === "study" && !isRight(item, answers.get(item.id))) showFeedback();
     } else if (target.dataset.goto !== undefined) {
       if (phase !== "quiz") phase = "quiz";
@@ -1080,12 +1108,23 @@
           record(item, answers.get(item.id));
           saveStore();
           render();
+          if (hasKey(item)) playSound(isRight(item, answers.get(item.id)) ? "right" : "wrong");
           if (!isRight(item, answers.get(item.id))) showFeedback();
           break;
         }
         case "prev": go(current - 1); break;
         case "next": go(current + 1); break;
         case "menu": setDrawer(true); break;
+        case "dismiss-sound-hint":
+          hintDismissed = true;
+          app.querySelector('[data-el="soundBtn"]').innerHTML = soundButton();
+          break;
+        case "toggle-sound":
+          muted = !muted;
+          localStorage.setItem(SOUND_KEY, muted ? "1" : "0");
+          if (muted) Object.values(sounds).forEach((a) => a.pause());
+          app.querySelector('[data-el="soundBtn"]').innerHTML = soundButton();
+          break;
         case "close": setDrawer(false); break;
         case "restart": setDrawer(false); begin("study"); break;
         case "retake": setDrawer(false); begin(mode === "mock" ? "mock" : "exam"); break;
