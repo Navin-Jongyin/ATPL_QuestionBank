@@ -2583,6 +2583,15 @@ a {
   font-weight: 600;
 }
 
+.result-celebrate {
+  display: block;
+  width: min(260px, 70%);
+  height: auto;
+  margin: 0 auto 1.1rem;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(15, 30, 60, 0.18);
+}
+
 .result-ring {
   display: grid;
   place-items: center;

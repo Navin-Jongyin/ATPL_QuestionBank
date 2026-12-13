@@ -738,6 +738,13 @@
       </section>`;
   }
 
+  // Shown on the result card for a marked score of 90% or more.
+  function highScoreImage(pct) {
+    return pct >= 90
+      ? '<img class="result-celebrate" src="../images/high-score.jpg" alt="Thumbs up: excellent score!" width="548" height="600">'
+      : "";
+  }
+
   function renderStudyResult() {
     const n = order.length;
     const answered = answers.size;
@@ -749,6 +756,7 @@
     const taken = (finishedAt - startedAt) / 1000;
     el.resultView.innerHTML = `
       <div class="result-card study">
+        ${keyed ? highScoreImage(pct) : ""}
         ${remaining ? `<p class="result-note">Session ended early &mdash; ${remaining} question${remaining === 1 ? "" : "s"} not attempted.</p>` : ""}
         ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so answers cannot be marked correct or wrong.</p>'}
         <div class="result-ring" style="--p:${pct}"><span>${pct}%</span></div>
@@ -784,6 +792,7 @@
       <div class="result-card ${keyed ? (ok ? "pass" : "fail") : "study"}">
         ${timeUp ? '<p class="result-note">Time is up &mdash; your exam was submitted automatically.</p>' : ""}
         ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so this session cannot be marked as a pass or fail.</p>'}
+        ${keyed ? highScoreImage(pct) : ""}
         <div class="result-ring" style="--p:${pct}"><span>${pct}%</span></div>
         <h1>${keyed ? (ok ? "Passed" : "Not passed") : "Exam complete"}</h1>
         <p class="result-sub">${keyed ? `You scored ${correct} out of ${n}.${unanswered ? " Unanswered questions are counted as wrong." : ""} The pass mark is ${PASS_MARK}% (${Math.ceil((n * PASS_MARK) / 100)} correct).` : `You answered ${n - unanswered} of ${n} questions.`}</p>
