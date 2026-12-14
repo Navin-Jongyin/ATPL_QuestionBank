@@ -393,16 +393,20 @@
       </section>
 
       <div class="exam-inner" data-el="inner">
-        <div class="exam-meta">
-          <span class="chip chip-strong" data-el="position"></span>
-          <span class="chip chip-mode" data-el="modeChip"></span>
-          <span class="chip chip-diff" data-el="diffChip"></span>
-          <span class="chip exam-clock" data-el="clockChip">${icon("clock")}<span data-el="clock"></span></span>
-        </div>
         <div class="q-card">
-          <span class="q-subject" data-el="topicLabel"></span>
-          <p class="exam-question" data-el="question"></p>
-          <img class="exam-figure" data-el="figure" alt="Figure for this question" hidden>
+          <div class="exam-meta">
+            <span class="meta-pos" data-el="position"></span>
+            <span class="meta-ref"><span data-el="qRef"></span><span class="chip-diff" data-el="diffChip"></span></span>
+            <span class="meta-right">
+              <span class="chip-mode" data-el="modeChip"></span>
+              <span class="exam-clock" data-el="clockChip">${icon("clock", 16)}<span data-el="clock"></span></span>
+            </span>
+          </div>
+          <div class="q-body">
+            <span class="q-subject" data-el="topicLabel"></span>
+            <p class="exam-question" data-el="question"></p>
+            <img class="exam-figure" data-el="figure" alt="Figure for this question" hidden>
+          </div>
         </div>
         <div class="exam-options" data-el="options"></div>
         <div class="exam-feedback" data-el="feedback" aria-live="polite"></div>
@@ -420,7 +424,7 @@
     </footer>
 
     <div class="drawer-backdrop" data-action="close"></div>
-    <aside class="drawer" aria-label="Question list">
+    <aside class="drawer" aria-label="Question tracker">
       <div class="drawer-head">
         <div><small>${escapeHtml(code)}</small><strong>${escapeHtml(title)}</strong></div>
         <button type="button" class="icon-btn" data-action="close" aria-label="Close">${icon("close")}</button>
@@ -441,6 +445,11 @@
       </div>
     </div>`;
   document.body.appendChild(app);
+  // The side tracker sits under the header; keep its offset in step with the header height.
+  const syncTopHeight = () =>
+    app.style.setProperty("--exam-top-h", `${app.querySelector(".exam-top").offsetHeight}px`);
+  syncTopHeight();
+  window.addEventListener("resize", syncTopHeight);
   const watermark = addWatermark();
 
   const el = Object.fromEntries(
@@ -524,7 +533,7 @@
             : "";
         return `${escapeHtml(part)}<span class="blank-dd${state}" data-blank-dd="${k}">` +
           `<button type="button" class="blank-btn${has ? "" : " is-empty"}" data-blank-toggle="${k}" aria-haspopup="listbox" aria-expanded="false" aria-label="Blank ${k + 1}"${revealed ? " disabled" : ""}>` +
-          `<span class="blank-label">${has ? escapeHtml(item.blanks[k][choice]) : "Select"}</span>` +
+          `<span class="blank-label">${has ? escapeHtml(item.blanks[k][choice]) : '<span class="blank-line"></span>'}</span>` +
           (revealed ? "" : `<svg class="blank-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`) +
           `</button>` +
           (revealed ? "" : `<span class="blank-menu" role="listbox" aria-label="Choices for blank ${k + 1}">${opts}</span>`) +
@@ -958,7 +967,8 @@
     renderDrawer();
     if (phase !== "quiz") return;
 
-    el.position.textContent = `Q ${current + 1} / ${n}`;
+    el.position.textContent = `Q  ${current + 1} / ${n}`;
+    el.qRef.textContent = `N° ${q().id} (1 mark)`;
     if (q().blanks) renderBlanks();
     else el.question.textContent = q().text;
     el.figure.hidden = !q().image;
@@ -971,6 +981,7 @@
     el.modeChip.textContent =
       retest ? (submitted ? "Retest review" : "Retest") : mode === "study" ? "Study Mode" : mode === "mock" ? (submitted ? "Mock review" : "Mock Exam") : submitted ? "Exam review" : "Exam Mode";
     el.clockChip.hidden = !examRunning();
+    el.modeChip.hidden = examRunning(); // the clock takes the right-hand slot while timed
     updateClock();
     renderOptions();
 
