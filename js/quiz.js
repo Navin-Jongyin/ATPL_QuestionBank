@@ -203,7 +203,8 @@
   const validTopics = new Set(topics.map((t) => t.code));
   let selected = new Set((store.selected ?? [...validTopics]).filter((c) => validTopics.has(c)));
   if (!selected.size) selected = new Set(validTopics);
-  const prefs = Object.assign({ mode: "study", filter: "all", shuffle: true }, store.prefs);
+  const prefs = Object.assign({ mode: "study", filter: "all" }, store.prefs);
+  delete prefs.shuffle; // question order is always random now
   if (prefs.mode === "mock" && !mockBank.length) prefs.mode = "study";
   store.prefs = prefs;
   const matchesFilter = (item) =>
@@ -273,7 +274,6 @@
     studyDoneAt = 0;
     sessionBank().forEach(shuffleOptions);
     order = mode === "exam" && !only ? list.slice(0, examSizeFor(list.length)) : list;
-    if (mode === "study" && !prefs.shuffle) order.sort((a, b) => a - b);
     current = 0;
     answers = new Map();
     drafts = new Map();
@@ -390,10 +390,6 @@
                 </button>
                 <button type="button" class="opt-row" data-filter="mistakes">
                   <span><strong>Mistakes only</strong><small data-el="optMistakes"></small></span>
-                  <span class="switch" aria-hidden="true"></span>
-                </button>
-                <button type="button" class="opt-row" data-action="toggle-shuffle" data-el="optShuffle">
-                  <span><strong>Shuffle questions</strong><small>Random question order</small></span>
                   <span class="switch" aria-hidden="true"></span>
                 </button>
               </div>
@@ -1141,8 +1137,6 @@
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-pressed", on);
     });
-    el.optShuffle.classList.toggle("is-on", prefs.shuffle);
-    el.optShuffle.setAttribute("aria-pressed", prefs.shuffle);
     const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
     el.optUnattempted.textContent = `${plural(inTopics.filter((b) => !(b.id in history)).length, "question")} in selected topics`;
     el.optMistakes.textContent = `${plural(inTopics.filter((b) => history[b.id] === 0).length, "question")} answered wrong`;
@@ -1440,11 +1434,6 @@
           app.querySelector('[data-el="review"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
           break;
         case "start": begin(prefs.mode); break;
-        case "toggle-shuffle":
-          prefs.shuffle = !prefs.shuffle;
-          saveStore();
-          renderDashboard();
-          break;
         case "topics-all":
         case "topics-none":
           selected = new Set(target.dataset.action === "topics-all" ? topics.map((t) => t.code) : []);
