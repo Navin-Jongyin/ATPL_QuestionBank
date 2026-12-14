@@ -896,24 +896,26 @@
       ${renderReviewList()}`;
   }
 
-  // ---------- Ranking: fastest time used to score 100% in Study Mode with every topic ----------
+  // ---------- Ranking: fastest time used to score RANK_PASS% or more in Study Mode with every topic ----------
+  const RANK_PASS = 95; // minimum score (%) for a session to be ranked
   // Stored at qbank/<access key>/rankings/<subject>/entries/<student ID>:
   //   name, seconds (time used), total (questions in the exam), at (ms timestamp)
   // Each student keeps only their best (fastest) time. A session counts only when it
   // covers the whole bank (all topics) and every question is answered correctly.
   const RANK_LIMIT = 10;
   let ranking = null; // null while loading, "error", or the sorted list
-  let rankStatus = ""; // message on the result card after a 100% exam
+  let rankStatus = ""; // message on the result card after a ranked session
   const rankTotal = () => bank.length;
   let studyDoneAt = 0; // when the last question of a study session was answered
   const rankEligible = () => mode === "study" && !retest && order.length === rankTotal();
 
-  // Called after each study answer: when the whole bank is done at 100%, rank the time.
+  // Called after each study answer: when the whole bank is done at RANK_PASS% or more, rank the time.
   function checkStudyFinished() {
     if (mode !== "study" || studyDoneAt || answers.size < order.length) return;
     studyDoneAt = Date.now();
-    const perfect = order.every((idx) => hasKey(sessionBank()[idx])) && correctCount() === order.length;
-    if (rankEligible() && perfect) submitRanking(Math.max(1, Math.round((studyDoneAt - startedAt) / 1000)));
+    const pct = (correctCount() / order.length) * 100;
+    const qualifies = order.every((idx) => hasKey(sessionBank()[idx])) && pct >= RANK_PASS;
+    if (rankEligible() && qualifies) submitRanking(Math.max(1, Math.round((studyDoneAt - startedAt) / 1000)), Math.floor(pct));
   }
   const rankUrl = (id = "") =>
     "https://firestore.googleapis.com/v1/projects/ap-134/databases/(default)/documents/qbank/" +
@@ -946,13 +948,13 @@
 
   function renderRanking() {
     const fmt = (s) => formatTime(s, s >= 3600);
-    el.rankSub.textContent = `Fastest time to score 100% in Study Mode with all topics selected (all ${rankTotal()} questions).`;
+    el.rankSub.textContent = `Fastest time to score ${RANK_PASS}% or more in Study Mode with all topics selected (all ${rankTotal()} questions).`;
     if (ranking === null || ranking === "error") {
       el.rankList.innerHTML = `<li class="rank-empty">${ranking === null ? "Loading&hellip;" : "Ranking is not available right now."}</li>`;
       return;
     }
     if (!ranking.length) {
-      el.rankList.innerHTML = '<li class="rank-empty">No one has scored 100% yet. Be the first!</li>';
+      el.rankList.innerHTML = `<li class="rank-empty">No one has scored ${RANK_PASS}% or more yet. Be the first!</li>`;
       return;
     }
     const row = (r, pos) => `
@@ -967,8 +969,8 @@
       (mine > RANK_LIMIT ? `<li class="rank-gap" aria-hidden="true">&middot;&middot;&middot;</li>${row(ranking[mine - 1], mine)}` : "");
   }
 
-  // After a 100% study session: save the time if it beats the student's best, then report the rank.
-  async function submitRanking(seconds) {
+  // After a ranked study session: save the time if it beats the student's best, then report the rank.
+  async function submitRanking(seconds, pct) {
     const fmt = (s) => formatTime(s, s >= 3600);
     const showStatus = (text) => {
       rankStatus = text;
@@ -976,11 +978,11 @@
       if (slot) slot.innerHTML = text;
       else if (phase === "result") render();
     };
-    showStatus("&#127942; 100%! Saving your time to the ranking&hellip;");
+    showStatus(`&#127942; ${pct}%! Saving your time to the ranking&hellip;`);
     if (ranking === null || ranking === "error") await loadRanking();
     const best = Array.isArray(ranking) ? ranking.find((r) => r.id === userId) : null;
     if (best && best.seconds <= seconds) {
-      showStatus(`&#127942; 100% in ${fmt(seconds)}. Your best time is still ${fmt(best.seconds)} (rank #${rankPos(userId)}).`);
+      showStatus(`&#127942; ${pct}% in ${fmt(seconds)}. Your best time is still ${fmt(best.seconds)} (rank #${rankPos(userId)}).`);
       return;
     }
     try {
@@ -1002,7 +1004,7 @@
       const pos = rankPos(userId);
       showStatus(`&#127942; New best time: ${fmt(seconds)}${pos ? ` &mdash; you are #${pos} of ${ranking.length}` : ""}!`);
     } catch {
-      showStatus(`&#127942; 100% in ${fmt(seconds)}, but the time could not be saved to the ranking.`);
+      showStatus(`&#127942; ${pct}% in ${fmt(seconds)}, but the time could not be saved to the ranking.`);
     }
   }
 

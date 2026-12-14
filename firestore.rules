@@ -70,7 +70,7 @@ service cloud.firestore {
       allow delete: if key == accessKey() && adminOp('delete-' + id);
     }
 
-    // Subject ranking: fastest time used to score 100% in Study Mode with every topic.
+    // Subject ranking: fastest time used to score 95% or more in Study Mode with every topic.
     // qbank/<access key>/rankings/<subject>/entries/<student ID> holds
     //   name, seconds (time used), total (questions in the bank), at (ms timestamp)
     // Readable with the access key. A student's entry can only be replaced by a
