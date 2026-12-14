@@ -6,6 +6,7 @@
   const auth = await window.ATPL_AUTH_READY; // set up by js/auth.js from the saved login
   if (!auth) return;
   const userName = auth.user.name;
+  const userId = auth.user.id;
 
   const SECONDS_PER_QUESTION = 72; // 50 questions in 60 minutes
   const PASS_MARK = 75;
@@ -268,6 +269,8 @@
     if (!list.length) return;
     mode = newMode;
     retest = !!only;
+    rankStatus = "";
+    studyDoneAt = 0;
     sessionBank().forEach(shuffleOptions);
     order = mode === "exam" && !only ? list.slice(0, examSizeFor(list.length)) : list;
     if (mode === "study" && !prefs.shuffle) order.sort((a, b) => a - b);
@@ -371,6 +374,12 @@
           </div>
 
           <aside class="dash-side">
+            <section class="dash-panel rank-panel">
+              <div class="dash-head"><h2>Ranking</h2></div>
+              <p class="rank-sub" data-el="rankSub"></p>
+              <ol class="rank-list" data-el="rankList"></ol>
+            </section>
+
             <section class="dash-panel lockable" data-el="optionsPanel">
               <p class="lock-note">Options apply to Study Mode only.</p>
               <div class="dash-head"><h2>Options</h2></div>
@@ -831,6 +840,7 @@
       <div class="result-card study">
         ${keyed ? highScoreImage(pct) : ""}
         ${retestNote()}
+        ${rankStatus ? `<p class="result-note rank-result" data-el="rankResult">${rankStatus}</p>` : ""}
         ${remaining ? `<p class="result-note">Session ended early &mdash; ${remaining} question${remaining === 1 ? "" : "s"} not attempted.</p>` : ""}
         ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so answers cannot be marked correct or wrong.</p>'}
         <div class="result-ring" style="--p:${pct}"><span>${pct}%</span></div>
@@ -867,6 +877,7 @@
     el.resultView.innerHTML = `
       <div class="result-card ${keyed ? (ok ? "pass" : "fail") : "study"}">
         ${retestNote()}
+        ${rankStatus ? `<p class="result-note rank-result" data-el="rankResult">${rankStatus}</p>` : ""}
         ${timeUp ? '<p class="result-note">Time is up &mdash; your exam was submitted automatically.</p>' : ""}
         ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so this session cannot be marked as a pass or fail.</p>'}
         ${keyed ? highScoreImage(pct) : ""}
@@ -887,6 +898,116 @@
         </div>
       </div>
       ${renderReviewList()}`;
+  }
+
+  // ---------- Ranking: fastest time used to score 100% in Study Mode with every topic ----------
+  // Stored at qbank/<access key>/rankings/<subject>/entries/<student ID>:
+  //   name, seconds (time used), total (questions in the exam), at (ms timestamp)
+  // Each student keeps only their best (fastest) time. A session counts only when it
+  // covers the whole bank (all topics) and every question is answered correctly.
+  const RANK_LIMIT = 10;
+  let ranking = null; // null while loading, "error", or the sorted list
+  let rankStatus = ""; // message on the result card after a 100% exam
+  const rankTotal = () => bank.length;
+  let studyDoneAt = 0; // when the last question of a study session was answered
+  const rankEligible = () => mode === "study" && !retest && order.length === rankTotal();
+
+  // Called after each study answer: when the whole bank is done at 100%, rank the time.
+  function checkStudyFinished() {
+    if (mode !== "study" || studyDoneAt || answers.size < order.length) return;
+    studyDoneAt = Date.now();
+    const perfect = order.every((idx) => hasKey(sessionBank()[idx])) && correctCount() === order.length;
+    if (rankEligible() && perfect) submitRanking(Math.max(1, Math.round((studyDoneAt - startedAt) / 1000)));
+  }
+  const rankUrl = (id = "") =>
+    "https://firestore.googleapis.com/v1/projects/ap-134/databases/(default)/documents/qbank/" +
+    `${encodeURIComponent(localStorage.getItem("atpl-access-key") ?? "")}/rankings/${encodeURIComponent(code)}/entries` +
+    `${id ? `/${encodeURIComponent(id)}` : ""}?key=AIzaSyBCgw7duktlE-KllCo0PSaxye_yN-NncNE`;
+  const intField = (f) => Number(f?.integerValue ?? 0);
+  const rankPos = (id) => (Array.isArray(ranking) ? ranking.findIndex((r) => r.id === id) + 1 : 0);
+
+  async function loadRanking() {
+    try {
+      const res = await fetch(`${rankUrl()}&pageSize=300`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const docs = (await res.json()).documents ?? [];
+      ranking = docs
+        .map((d) => ({
+          id: decodeURIComponent(d.name.split("/").pop()),
+          name: d.fields?.name?.stringValue ?? "?",
+          seconds: intField(d.fields?.seconds),
+          total: intField(d.fields?.total),
+          at: intField(d.fields?.at),
+        }))
+        // Only times for the current bank size are compared.
+        .filter((r) => r.total === rankTotal() && r.seconds > 0)
+        .sort((a, b) => a.seconds - b.seconds || a.at - b.at);
+    } catch {
+      ranking = "error";
+    }
+    renderRanking();
+  }
+
+  function renderRanking() {
+    const fmt = (s) => formatTime(s, s >= 3600);
+    el.rankSub.textContent = `Fastest time to score 100% in Study Mode with all topics selected (all ${rankTotal()} questions).`;
+    if (ranking === null || ranking === "error") {
+      el.rankList.innerHTML = `<li class="rank-empty">${ranking === null ? "Loading&hellip;" : "Ranking is not available right now."}</li>`;
+      return;
+    }
+    if (!ranking.length) {
+      el.rankList.innerHTML = '<li class="rank-empty">No one has scored 100% yet. Be the first!</li>';
+      return;
+    }
+    const row = (r, pos) => `
+      <li class="rank-row${r.id === userId ? " is-me" : ""}${pos <= 3 ? ` top-${pos}` : ""}">
+        <span class="rank-pos">${pos}</span>
+        <span class="rank-name">${escapeHtml(r.name)}${r.id === userId ? " <small>(you)</small>" : ""}</span>
+        <span class="rank-time">${fmt(r.seconds)}</span>
+      </li>`;
+    const mine = rankPos(userId);
+    el.rankList.innerHTML =
+      ranking.slice(0, RANK_LIMIT).map((r, i) => row(r, i + 1)).join("") +
+      (mine > RANK_LIMIT ? `<li class="rank-gap" aria-hidden="true">&middot;&middot;&middot;</li>${row(ranking[mine - 1], mine)}` : "");
+  }
+
+  // After a 100% study session: save the time if it beats the student's best, then report the rank.
+  async function submitRanking(seconds) {
+    const fmt = (s) => formatTime(s, s >= 3600);
+    const showStatus = (text) => {
+      rankStatus = text;
+      const slot = app.querySelector('[data-el="rankResult"]');
+      if (slot) slot.innerHTML = text;
+      else if (phase === "result") render();
+    };
+    showStatus("&#127942; 100%! Saving your time to the ranking&hellip;");
+    if (ranking === null || ranking === "error") await loadRanking();
+    const best = Array.isArray(ranking) ? ranking.find((r) => r.id === userId) : null;
+    if (best && best.seconds <= seconds) {
+      showStatus(`&#127942; 100% in ${fmt(seconds)}. Your best time is still ${fmt(best.seconds)} (rank #${rankPos(userId)}).`);
+      return;
+    }
+    try {
+      const body = {
+        fields: {
+          name: { stringValue: userName },
+          seconds: { integerValue: String(seconds) },
+          total: { integerValue: String(rankTotal()) },
+          at: { integerValue: String(Date.now()) },
+        },
+      };
+      const res = await fetch(rankUrl(userId), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await loadRanking();
+      const pos = rankPos(userId);
+      showStatus(`&#127942; New best time: ${fmt(seconds)}${pos ? ` &mdash; you are #${pos} of ${ranking.length}` : ""}!`);
+    } catch {
+      showStatus(`&#127942; 100% in ${fmt(seconds)}, but the time could not be saved to the ranking.`);
+    }
   }
 
   // ---------- Question search (subject start page) ----------
@@ -1045,6 +1166,13 @@
   }
 
   function updateClock() {
+    if (mode === "study" && phase === "quiz") {
+      // Study Mode counts time used up (stops once every question is answered).
+      const used = ((studyDoneAt || Date.now()) - startedAt) / 1000;
+      el.clock.textContent = formatTime(used, used >= 3600);
+      el.clockChip.classList.remove("is-low");
+      return;
+    }
     if (!examRunning()) return;
     const left = secondsLeft();
     el.clock.textContent = formatTime(left);
@@ -1087,7 +1215,7 @@
     el.diffChip.hidden = !q().difficulty;
     el.modeChip.textContent =
       retest ? (submitted ? "Retest review" : "Retest") : mode === "study" ? "Study Mode" : mode === "mock" ? (submitted ? "Mock review" : "Mock Exam") : submitted ? "Exam review" : "Exam Mode";
-    el.clockChip.hidden = !examRunning();
+    el.clockChip.hidden = !(examRunning() || mode === "study");
     el.modeChip.hidden = examRunning(); // the clock takes the right-hand slot while timed
     updateClock();
     renderOptions();
@@ -1249,6 +1377,7 @@
       }
       render();
       if (mode === "study" && hasKey(item)) playSound(isRight(item, answers.get(item.id)) ? "right" : "wrong");
+      checkStudyFinished();
       if (mode === "study" && !isRight(item, answers.get(item.id))) showFeedback();
     } else if (target.dataset.goto !== undefined) {
       if (phase !== "quiz") phase = "quiz";
@@ -1272,6 +1401,7 @@
           saveStore();
           render();
           if (hasKey(item)) playSound(isRight(item, answers.get(item.id)) ? "right" : "wrong");
+          checkStudyFinished();
           if (!isRight(item, answers.get(item.id))) showFeedback();
           break;
         }
@@ -1452,6 +1582,7 @@
   });
 
   setInterval(() => {
+    if (mode === "study" && phase === "quiz") return updateClock();
     if (!examRunning()) return;
     if (secondsLeft() <= 0) {
       if (app.classList.contains("modal-open")) confirmDialog.cancel?.();
@@ -1462,4 +1593,5 @@
   }, 1000);
 
   render();
+  loadRanking();
 })();

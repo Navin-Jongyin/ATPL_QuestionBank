@@ -70,6 +70,28 @@ service cloud.firestore {
       allow delete: if key == accessKey() && adminOp('delete-' + id);
     }
 
+    // Subject ranking: fastest time used to score 100% in Study Mode with every topic.
+    // qbank/<access key>/rankings/<subject>/entries/<student ID> holds
+    //   name, seconds (time used), total (questions in the bank), at (ms timestamp)
+    // Readable with the access key. A student's entry can only be replaced by a
+    // faster time (or a time for a bank of a different size).
+    function validRank(d) {
+      return d.keys().hasOnly(['name', 'seconds', 'total', 'at'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.seconds is int && d.seconds > 0 && d.seconds <= 604800
+        && d.total is int && d.total > 0 && d.total <= 5000
+        && d.at is int;
+    }
+
+    match /qbank/{key}/rankings/{subject}/entries/{id} {
+      allow get, list: if key == accessKey();
+      allow create: if key == accessKey() && validRank(request.resource.data);
+      allow update: if key == accessKey() && validRank(request.resource.data)
+        && (request.resource.data.seconds < resource.data.seconds
+          || request.resource.data.total != resource.data.total);
+      allow delete: if key == accessKey() && adminOp('delete-' + id);
+    }
+
     // Admin area, only reachable with the admin key in the path: the student
     // list shown on the admin page (vault/<key>/students) and the ops above.
     match /vault/{key}/{document=**} {

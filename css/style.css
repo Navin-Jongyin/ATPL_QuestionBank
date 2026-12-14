@@ -2380,6 +2380,21 @@ a {
   .dash-side {
     position: static;
   }
+
+  /* One column: lift the ranking above everything else. */
+  .dash-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dash-main,
+  .dash-side {
+    display: contents;
+  }
+
+  .dash-side .rank-panel {
+    order: -1;
+  }
 }
 
 @media (max-width: 640px) {
@@ -4229,6 +4244,84 @@ a {
   margin: 0.4rem 0 0;
   color: var(--exam-muted);
   font-size: 0.8rem;
+}
+
+/* ---------- Subject ranking ---------- */
+
+.rank-sub {
+  margin: -0.5rem 0 0.75rem;
+  color: var(--exam-muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.rank-list {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: #f6f7fa;
+  font-size: 0.88rem;
+}
+
+.rank-row.is-me {
+  background: color-mix(in srgb, var(--exam-accent) 12%, white);
+  box-shadow: inset 3px 0 0 var(--exam-accent);
+}
+
+.rank-pos {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e5e8ee;
+  color: #475569;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.rank-row.top-1 .rank-pos { background: #f5c542; color: #5a4300; }
+.rank-row.top-2 .rank-pos { background: #cfd6df; color: #334155; }
+.rank-row.top-3 .rank-pos { background: #e0a26b; color: #4a2a0c; }
+
+.rank-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank-name small {
+  color: var(--exam-muted);
+  font-weight: 500;
+}
+
+.rank-time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-empty {
+  color: var(--exam-muted);
+  font-size: 0.85rem;
+}
+
+.rank-gap {
+  color: var(--exam-muted);
+  text-align: center;
+  line-height: 1;
 }
 
 /* =====================================================================
