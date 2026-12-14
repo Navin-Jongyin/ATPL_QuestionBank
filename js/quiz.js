@@ -358,6 +358,16 @@
               </div>
               <div class="topic-grid" data-el="topicGrid"></div>
             </section>
+
+            <section class="dash-panel search-panel">
+              <div class="dash-head"><h2>Search questions</h2></div>
+              <label class="search-box">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                <input type="search" data-el="searchInput" placeholder="Search by keyword or question number" autocomplete="off" aria-label="Search questions">
+              </label>
+              <p class="search-meta" data-el="searchMeta"></p>
+              <div class="search-results" data-el="searchResults"></div>
+            </section>
           </div>
 
           <aside class="dash-side">
@@ -445,6 +455,12 @@
       </div>
     </div>`;
   document.body.appendChild(app);
+  let searchTimer = 0;
+  app.querySelector('[data-el="searchInput"]').addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderSearch, 120);
+  });
+
   // The side tracker sits under the header; keep its offset in step with the header height.
   const syncTopHeight = () =>
     app.style.setProperty("--exam-top-h", `${app.querySelector(".exam-top").offsetHeight}px`);
@@ -873,6 +889,97 @@
       ${renderReviewList()}`;
   }
 
+  // ---------- Question search (subject start page) ----------
+  const SEARCH_LIMIT = 50;
+  const searchPool = () => [
+    ...bank.map((item) => ({ item, paper: "" })),
+    ...mockBank.map((item) => ({ item, paper: "Mock paper" })),
+  ];
+  const searchText = (item) =>
+    [item.text, ...(item.options ?? []), ...(item.blanks ?? []).flat(), item.short ? item.correct.join(" ") : ""]
+      .join(" \n ")
+      .toLowerCase();
+
+  // Escape text and wrap each search word in <mark>.
+  function highlight(text, words) {
+    const lower = text.toLowerCase();
+    const marks = new Array(text.length).fill(false);
+    for (const w of words) {
+      for (let i = lower.indexOf(w); i !== -1; i = lower.indexOf(w, i + 1)) marks.fill(true, i, i + w.length);
+    }
+    let out = "";
+    let open = false;
+    for (let i = 0; i < text.length; i++) {
+      if (marks[i] !== open) {
+        out += marks[i] ? "<mark>" : "</mark>";
+        open = marks[i];
+      }
+      out += escapeHtml(text[i]);
+    }
+    return open ? out + "</mark>" : out;
+  }
+
+  function searchAnswerHtml(item, words) {
+    if (item.blanks) return `<p class="rv-filled"><strong>Answer:</strong> ${filledText(item)}</p>`;
+    if (item.short) return `<p class="rv-filled"><strong>Answer:</strong> ${escapeHtml(shortAnswerText(item))}</p>`;
+    const keyed = hasKey(item);
+    return `${item.multi ? '<p class="multi-hint">Select all that apply</p>' : ""}
+      <ul class="rv-opts">${item.options
+        .map((text, i) => {
+          const isKey = keyed && isKeyOption(item, i);
+          return `<li class="${isKey ? "is-correct" : ""}"><span class="rv-key">${isKey ? "&#10003;" : String.fromCharCode(65 + i)}</span><span>${highlight(text, words)}</span></li>`;
+        })
+        .join("")}</ul>
+      ${keyed ? "" : '<p class="search-nokey">No answer key for this question yet.</p>'}`;
+  }
+
+  // Watermark while answering, reviewing, or while search results (with answers) are shown.
+  const syncWatermark = () => {
+    watermark.hidden = phase === "select" && !el.searchResults.innerHTML.trim();
+  };
+
+  function renderSearch() {
+    const raw = el.searchInput.value.trim().toLowerCase();
+    const words = raw.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      el.searchMeta.textContent = "";
+      el.searchResults.innerHTML = "";
+      syncWatermark();
+      return;
+    }
+    const isNumber = /^#?\d+$/.test(raw);
+    const hits = searchPool().filter(({ item }) =>
+      isNumber ? item.id === raw.replace("#", "") || searchText(item).includes(raw) : words.every((w) => searchText(item).includes(w))
+    );
+    // Exact question-number matches first.
+    if (isNumber) hits.sort((a, b) => (b.item.id === raw.replace("#", "")) - (a.item.id === raw.replace("#", "")));
+    const shown = hits.slice(0, SEARCH_LIMIT);
+    el.searchMeta.textContent = hits.length
+      ? `${hits.length} question${hits.length === 1 ? "" : "s"} found${hits.length > SEARCH_LIMIT ? ` · showing the first ${SEARCH_LIMIT}` : ""}`
+      : "No questions match your search.";
+    el.searchResults.innerHTML = shown
+      .map(
+        ({ item, paper }) => `
+        <details class="search-item">
+          <summary>
+            <span class="search-head">
+              <span class="search-num">N° ${escapeHtml(item.id)}</span>
+              <span class="search-topic">${escapeHtml([paper, item.topic ? `${item.topic} · ${item.topicName}` : ""].filter(Boolean).join(" · "))}</span>
+            </span>
+            <span class="search-q">${item.blanks ? highlight(item.text.replaceAll("___", "_____"), words) : highlight(item.text, words)}</span>
+          </summary>
+          <div class="search-body">
+            ${item.image ? `<img class="exam-figure" src="${escapeHtml(item.image)}" alt="Figure for this question" loading="lazy">` : ""}
+            ${searchAnswerHtml(item, words)}
+            ${item.quick ? `<p class="rv-quick"><strong>Key point:</strong> ${escapeHtml(item.quick)}</p>` : ""}
+            ${item.explanation ? `<details class="rv-exp"><summary>Show explanation</summary><p>${escapeHtml(item.explanation)}</p></details>` : ""}
+          </div>
+        </details>`
+      )
+      .join("");
+    syncWatermark();
+  }
+
   function renderDashboard() {
     const history = store.history;
     const inTopics = bank.filter((b) => selected.has(b.topic));
@@ -948,7 +1055,7 @@
 
   function render() {
     app.dataset.phase = phase;
-    watermark.hidden = phase === "select"; // only while answering questions or reviewing results
+    syncWatermark();
     app.dataset.activeMode = mode ?? "";
     app.dataset.submitted = submitted;
     el.modeView.hidden = phase !== "select";

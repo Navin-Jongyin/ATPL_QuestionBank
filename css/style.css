@@ -4109,6 +4109,128 @@ a {
 
 
 
+/* ---------- Question search (subject start page) ---------- */
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.85rem;
+  border: 1.5px solid var(--exam-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--exam-muted);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.search-box:focus-within {
+  border-color: var(--exam-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--exam-accent) 15%, transparent);
+}
+
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--exam-ink);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.search-meta {
+  margin: 0.6rem 0 0;
+  color: var(--exam-muted);
+  font-size: 0.8rem;
+}
+
+.search-meta:empty {
+  display: none;
+}
+
+.search-results {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.search-results:empty {
+  display: none;
+}
+
+.search-item {
+  border: 1px solid var(--exam-line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.search-item[open] {
+  border-color: color-mix(in srgb, var(--exam-accent) 45%, white);
+}
+
+.search-item > summary {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.75rem 0.9rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.search-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+.search-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  font-size: 0.72rem;
+}
+
+.search-num {
+  color: var(--exam-accent);
+  font-weight: 700;
+}
+
+.search-topic {
+  color: var(--exam-muted);
+}
+
+.search-q {
+  color: var(--exam-ink);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.search-item:not([open]) .search-q {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.search-body {
+  padding: 0 0.9rem 0.9rem;
+}
+
+.search-results mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: #fde68a;
+  color: inherit;
+}
+
+.search-nokey {
+  margin: 0.4rem 0 0;
+  color: var(--exam-muted);
+  font-size: 0.8rem;
+}
+
 /* =====================================================================
    Question screen: clean exam layout (inspired by CBT exam software)
    and a question tracker panel on the right on wide screens.
