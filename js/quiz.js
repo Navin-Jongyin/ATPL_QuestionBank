@@ -18,8 +18,6 @@
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h13"/>',
     exam: '<path d="M9 3h6v3H9z"/><path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2"/><path d="M9 13l2 2 4-4"/>',
-    fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
-    exitFullscreen: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
     soundOn: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
     soundOff: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
     mock: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 3v2h6V3M8 10h8M8 14h8M8 18h5"/>',
@@ -46,23 +44,6 @@
     (muted && !hintDismissed
       ? `<button type="button" class="sound-hint" data-action="dismiss-sound-hint" aria-label="Dismiss: turn on sound for a better experience">${icon("soundOn", 16)}<span>Turn on sound for a better experience</span></button>`
       : "");
-  // Full screen toggle (hidden where the browser does not support it, e.g. iPhone Safari).
-  const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
-  const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-  const toggleFullscreen = () => {
-    const d = document;
-    if (isFullscreen()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
-    else {
-      const el = d.documentElement;
-      const req = el.requestFullscreen || el.webkitRequestFullscreen;
-      Promise.resolve(req.call(el)).catch(() => {});
-    }
-  };
-  const fullscreenButton = () => {
-    const on = isFullscreen();
-    const label = on ? "Exit full screen" : "Full screen";
-    return `<button type="button" class="icon-btn" data-action="toggle-fullscreen" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon(on ? "exitFullscreen" : "fullscreen")}</button>`;
-  };
   const escapeHtml = (s) =>
     s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const formatTime = (totalSeconds, withHours = false) => {
@@ -313,7 +294,6 @@
       <a class="icon-btn exam-back" href="../index.html" aria-label="Back to subjects">${icon("back")}</a>
       <div class="exam-title"><span>${escapeHtml(code)}</span>${escapeHtml(title)}</div>
       <div class="exam-top-actions">
-        ${canFullscreen ? `<span data-el="fullscreenBtn">${fullscreenButton()}</span>` : ""}
         <span data-el="soundBtn">${soundButton()}</span>
         <button type="button" class="icon-btn" data-action="menu" aria-label="Open question list">${icon("menu")}</button>
       </div>
@@ -1180,7 +1160,6 @@
         case "prev": go(current - 1); break;
         case "next": go(current + 1); break;
         case "menu": setDrawer(true); break;
-        case "toggle-fullscreen": toggleFullscreen(); break;
         case "dismiss-sound-hint":
           hintDismissed = true;
           app.querySelector('[data-el="soundBtn"]').innerHTML = soundButton();
@@ -1333,13 +1312,6 @@
       dd.querySelector(".blank-btn").focus();
     }
   });
-
-  const syncFullscreenButton = () => {
-    const slot = app.querySelector('[data-el="fullscreenBtn"]');
-    if (slot) slot.innerHTML = fullscreenButton();
-  };
-  document.addEventListener("fullscreenchange", syncFullscreenButton);
-  document.addEventListener("webkitfullscreenchange", syncFullscreenButton);
 
   document.addEventListener("keydown", (e) => {
     if (app.classList.contains("modal-open")) {
