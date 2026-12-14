@@ -1025,7 +1025,7 @@ a {
 .exam-top {
   position: relative;
   display: grid;
-  grid-template-columns: 92px 1fr 92px;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
   align-items: center;
   gap: 0.5rem;
   padding: 0.6rem 1rem;
