@@ -1133,7 +1133,7 @@ a {
 }
 
 .exam-inner {
-  width: min(720px, 100%);
+  width: min(920px, 100%);
   margin-inline: auto;
 }
 
@@ -1186,7 +1186,7 @@ a {
 .q-card {
   margin-bottom: 1rem;
   padding: 1.5rem 1.6rem;
-  border-radius: 22px;
+  border-radius: 10px;
   background: #fff;
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
 }
@@ -1199,6 +1199,13 @@ a {
   font-weight: 700;
   letter-spacing: 1.2px;
   text-transform: uppercase;
+}
+
+/* Keep line breaks (\n) written in the question text, e.g. numbered statements. */
+.exam-question,
+.rv-q,
+.fb-filled {
+  white-space: pre-line;
 }
 
 .exam-question {
@@ -1220,7 +1227,7 @@ a {
   width: 100%;
   padding: 0.85rem 1rem;
   border: 1.5px solid var(--exam-line);
-  border-radius: 16px;
+  border-radius: 8px;
   background: #fff;
   color: var(--exam-ink);
   font: inherit;
@@ -1246,7 +1253,7 @@ a {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 11px;
+  border-radius: 6px;
   background: #f1f4f9;
   color: var(--exam-muted);
   font-size: 0.85rem;
@@ -1456,7 +1463,7 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  width: min(720px, 100%);
+  width: min(920px, 100%);
   padding: 0.45rem;
   border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 22px;
@@ -3200,33 +3207,144 @@ a {
 
 /* ---------- Fill in the blanks ---------- */
 
-.blank-select {
+.blank-dd {
+  position: relative;
+  display: inline-block;
   max-width: 100%;
   margin: 0.15rem 0.2rem;
-  padding: 0.3rem 0.5rem;
+  vertical-align: baseline;
+}
+
+.blank-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  min-height: 2.1em;
+  padding: 0.25rem 0.55rem 0.25rem 0.7rem;
   border: 1.5px solid var(--exam-accent);
-  border-radius: 8px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--exam-accent) 6%, white);
   color: var(--exam-ink);
   font: inherit;
   font-size: 0.95em;
   font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
   cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
-.blank-select:disabled {
+.blank-btn:hover:not(:disabled),
+.blank-dd.is-open .blank-btn {
+  background: color-mix(in srgb, var(--exam-accent) 12%, white);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--exam-accent) 18%, transparent);
+}
+
+.blank-btn:focus-visible {
+  outline: 2px solid var(--exam-accent);
+  outline-offset: 2px;
+}
+
+.blank-btn.is-empty .blank-label {
+  color: var(--exam-muted);
+  font-weight: 500;
+}
+
+.blank-caret {
+  flex: none;
+  color: var(--exam-accent);
+  transition: transform 0.15s ease;
+}
+
+.blank-dd.is-open .blank-caret {
+  transform: rotate(180deg);
+}
+
+.blank-btn:disabled {
   cursor: default;
-  opacity: 1;
 }
 
-.blank-select.is-correct {
+.blank-dd.is-correct .blank-btn {
   border-color: var(--exam-good);
   background: var(--exam-good-bg);
 }
 
-.blank-select.is-wrong {
+.blank-dd.is-wrong .blank-btn {
   border-color: var(--exam-bad);
   background: var(--exam-bad-bg);
+}
+
+.blank-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(360px, 86vw);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid var(--exam-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.blank-dd.is-open .blank-menu {
+  display: flex;
+  animation: blank-menu-in 0.12s ease-out;
+}
+
+.blank-dd.drop-up .blank-menu {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.blank-dd.align-right .blank-menu {
+  left: auto;
+  right: 0;
+}
+
+.blank-opt {
+  display: block;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--exam-ink);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.blank-opt:hover,
+.blank-opt:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--exam-accent) 10%, white);
+}
+
+.blank-opt.is-selected {
+  background: color-mix(in srgb, var(--exam-accent) 16%, white);
+  color: var(--exam-accent);
+  font-weight: 700;
+}
+
+@keyframes blank-menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blank-dd.is-open .blank-menu { animation: none; }
 }
 
 .blank-fix {
@@ -3940,6 +4058,21 @@ a {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
+}
+
+.btn-donate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: #ffdd00;
+  color: #1b1b1b;
+  box-shadow: 0 8px 20px rgba(255, 221, 0, 0.3);
+}
+
+.btn-donate:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+  box-shadow: 0 8px 22px rgba(255, 221, 0, 0.45);
 }
 
 .btn-ghost {

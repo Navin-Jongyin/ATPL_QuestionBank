@@ -233,6 +233,7 @@
   let examSeconds = 0;
   let reviewFilter = null;
   let drafts = new Map(); // study mode: multiple select / blank picks not yet checked
+  let retest = false; // this session only repeats the questions answered wrong last time
 
   const shuffle = (list) => {
     for (let i = list.length - 1; i > 0; i--) {
@@ -261,12 +262,14 @@
     item.correct = item.multi ? item.correct.map(newIndex).sort((a, b) => a - b) : newIndex(item.correct);
   };
 
-  function begin(newMode) {
-    const list = newMode === "mock" ? pool(newMode) : shuffle(pool(newMode));
+  // `only`: question indexes to retest instead of a fresh session.
+  function begin(newMode, only = null) {
+    const list = only ? (newMode === "mock" ? only : shuffle([...only])) : newMode === "mock" ? pool(newMode) : shuffle(pool(newMode));
     if (!list.length) return;
     mode = newMode;
+    retest = !!only;
     sessionBank().forEach(shuffleOptions);
-    order = mode === "exam" ? list.slice(0, examSizeFor(list.length)) : list;
+    order = mode === "exam" && !only ? list.slice(0, examSizeFor(list.length)) : list;
     if (mode === "study" && !prefs.shuffle) order.sort((a, b) => a - b);
     current = 0;
     answers = new Map();
@@ -508,16 +511,24 @@
         if (k === parts.length - 1) return escapeHtml(part);
         const choice = picks[k];
         const state = revealed && keyed ? (choice === item.correct[k] ? " is-correct" : " is-wrong") : "";
+        const has = Number.isInteger(choice);
         const opts = item.blanks[k]
-          .map((text, i) => `<option value="${i}"${choice === i ? " selected" : ""}>${escapeHtml(text)}</option>`)
+          .map(
+            (text, i) =>
+              `<button type="button" class="blank-opt${choice === i ? " is-selected" : ""}" role="option" aria-selected="${choice === i}" data-blank-pick="${k}:${i}">${escapeHtml(text)}</button>`
+          )
           .join("");
         const fix =
           revealed && keyed && choice !== item.correct[k]
             ? `<span class="blank-fix">&#10003; ${escapeHtml(item.blanks[k][item.correct[k]])}</span>`
             : "";
-        return `${escapeHtml(part)}<select class="blank-select${state}" data-blank="${k}" aria-label="Blank ${k + 1}"${revealed ? " disabled" : ""}>
-            <option value=""${Number.isInteger(choice) ? "" : " selected"}></option>${opts}
-          </select>${fix}`;
+        return `${escapeHtml(part)}<span class="blank-dd${state}" data-blank-dd="${k}">` +
+          `<button type="button" class="blank-btn${has ? "" : " is-empty"}" data-blank-toggle="${k}" aria-haspopup="listbox" aria-expanded="false" aria-label="Blank ${k + 1}"${revealed ? " disabled" : ""}>` +
+          `<span class="blank-label">${has ? escapeHtml(item.blanks[k][choice]) : "Select"}</span>` +
+          (revealed ? "" : `<svg class="blank-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`) +
+          `</button>` +
+          (revealed ? "" : `<span class="blank-menu" role="listbox" aria-label="Choices for blank ${k + 1}">${opts}</span>`) +
+          `</span>${fix}`;
       })
       .join("");
   }
@@ -694,6 +705,16 @@
     return isRight(item, chosen) ? "correct" : "wrong";
   }
 
+  const wrongIndexes = () => order.filter((idx) => reviewState(sessionBank()[idx]) === "wrong");
+  const retestButton = () => {
+    const n = wrongIndexes().length;
+    return n
+      ? `<button type="button" class="result-btn primary" data-action="retest-wrong">Retest wrong answers (${n})</button>`
+      : "";
+  };
+  const retestNote = () =>
+    retest ? '<p class="result-note">Retest of questions you answered wrong.</p>' : "";
+
   function renderReviewList() {
     const study = mode === "study";
     const items = order.map((idx, pos) => ({ item: sessionBank()[idx], pos, state: reviewState(sessionBank()[idx]) }));
@@ -784,6 +805,7 @@
     el.resultView.innerHTML = `
       <div class="result-card study">
         ${keyed ? highScoreImage(pct) : ""}
+        ${retestNote()}
         ${remaining ? `<p class="result-note">Session ended early &mdash; ${remaining} question${remaining === 1 ? "" : "s"} not attempted.</p>` : ""}
         ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so answers cannot be marked correct or wrong.</p>'}
         <div class="result-ring" style="--p:${pct}"><span>${pct}%</span></div>
@@ -797,7 +819,9 @@
         </div>
         <div class="result-actions">
           ${remaining ? '<button type="button" class="result-btn primary" data-action="continue">Continue studying</button>' : ""}
-          ${answered ? `<button type="button" class="result-btn${remaining ? "" : " primary"}" data-action="review">Review answers</button>` : ""}
+          ${remaining ? "" : retestButton()}
+          ${answered ? `<button type="button" class="result-btn${remaining || wrongIndexes().length ? "" : " primary"}" data-action="review">Review answers</button>` : ""}
+          ${remaining ? retestButton().replace(" primary", "") : ""}
           <button type="button" class="result-btn" data-action="restart">Restart</button>
           <button type="button" class="result-btn" data-action="change-mode">Back to dashboard</button>
         </div>
@@ -817,6 +841,7 @@
     const taken = Math.min((finishedAt - startedAt) / 1000, examSeconds);
     el.resultView.innerHTML = `
       <div class="result-card ${keyed ? (ok ? "pass" : "fail") : "study"}">
+        ${retestNote()}
         ${timeUp ? '<p class="result-note">Time is up &mdash; your exam was submitted automatically.</p>' : ""}
         ${keyed ? "" : '<p class="result-note">This bank has no answer key yet, so this session cannot be marked as a pass or fail.</p>'}
         ${keyed ? highScoreImage(pct) : ""}
@@ -830,7 +855,8 @@
           <div><strong>${formatTime(taken)}</strong><span>Time taken</span></div>
         </div>
         <div class="result-actions">
-          <button type="button" class="result-btn primary" data-action="review">Review answers</button>
+          ${retestButton()}
+          <button type="button" class="result-btn${wrongIndexes().length ? "" : " primary"}" data-action="review">Review answers</button>
           <button type="button" class="result-btn" data-action="retake">${mode === "mock" ? "Retake mock" : "Retake exam"}</button>
           <button type="button" class="result-btn" data-action="change-mode">Back to dashboard</button>
         </div>
@@ -943,7 +969,7 @@
     el.diffChip.dataset.level = q().difficulty.toLowerCase();
     el.diffChip.hidden = !q().difficulty;
     el.modeChip.textContent =
-      mode === "study" ? "Study Mode" : mode === "mock" ? (submitted ? "Mock review" : "Mock Exam") : submitted ? "Exam review" : "Exam Mode";
+      retest ? (submitted ? "Retest review" : "Retest") : mode === "study" ? "Study Mode" : mode === "mock" ? (submitted ? "Mock review" : "Mock Exam") : submitted ? "Exam review" : "Exam Mode";
     el.clockChip.hidden = !examRunning();
     updateClock();
     renderOptions();
@@ -974,6 +1000,10 @@
     finishedAt = Date.now();
     if (mode !== "mock" && order.some((idx) => hasKey(sessionBank()[idx]))) {
       answers.forEach((choice, id) => record(sessionBank().find((b) => b.id === id), choice));
+      saveStore();
+    }
+    // A retest is only part of a paper, so it does not replace the last exam score.
+    if (mode !== "mock" && !retest && order.some((idx) => hasKey(sessionBank()[idx]))) {
       const correct = correctCount();
       store.lastExam = {
         pct: Math.round((correct / order.length) * 100),
@@ -1038,6 +1068,21 @@
 
   app.addEventListener("click", async (e) => {
     if (e.target.closest(".modal-backdrop")) return;
+
+    const blankToggle = e.target.closest("[data-blank-toggle]");
+    if (blankToggle) {
+      const dd = blankToggle.closest(".blank-dd");
+      const wasOpen = dd.classList.contains("is-open");
+      closeBlankMenus();
+      if (!wasOpen) openBlankMenu(dd);
+      return;
+    }
+    const blankPick = e.target.closest("[data-blank-pick]");
+    if (blankPick) {
+      const [k, i] = blankPick.dataset.blankPick.split(":").map(Number);
+      setBlank(k, i);
+      return;
+    }
 
     const target = e.target.closest("[data-pick-mode], [data-filter], [data-review-filter], [data-option], [data-action], [data-goto], [data-topic]");
     if (!target) return;
@@ -1128,6 +1173,7 @@
         case "close": setDrawer(false); break;
         case "restart": setDrawer(false); begin("study"); break;
         case "retake": setDrawer(false); begin(mode === "mock" ? "mock" : "exam"); break;
+        case "retest-wrong": setDrawer(false); begin(mode, wrongIndexes()); break;
         case "submit": setDrawer(false); requestSubmit(); break;
         case "end-study": setDrawer(false); requestEndStudy(); break;
         case "continue": {
@@ -1201,19 +1247,70 @@
     }
   });
 
-  app.addEventListener("change", (e) => {
-    const select = e.target.closest("select[data-blank]");
-    if (!select || phase !== "quiz") return;
+  // Custom dropdowns for fill-in-the-blank questions.
+  function closeBlankMenus() {
+    app.querySelectorAll(".blank-dd.is-open").forEach((dd) => {
+      dd.classList.remove("is-open", "drop-up", "align-right");
+      dd.querySelector(".blank-btn").setAttribute("aria-expanded", "false");
+    });
+  }
+
+  function openBlankMenu(dd) {
+    const btn = dd.querySelector(".blank-btn");
+    const menu = dd.querySelector(".blank-menu");
+    if (!menu || btn.disabled) return;
+    dd.classList.add("is-open");
+    btn.setAttribute("aria-expanded", "true");
+    // Keep the list on screen: open upwards or align right when there is no room.
+    const r = menu.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) dd.classList.add("align-right");
+    if (r.bottom > window.innerHeight - 8 && b.top - r.height > 8) dd.classList.add("drop-up");
+    (menu.querySelector(".is-selected") || menu.querySelector(".blank-opt"))?.focus();
+  }
+
+  function setBlank(k, i) {
+    if (phase !== "quiz") return;
     const item = q();
     if (!item.blanks || isRevealed(item)) return;
-    const k = Number(select.dataset.blank);
     const picks = [...(currentPicks(item) ?? item.blanks.map(() => null))];
-    picks[k] = select.value === "" ? null : Number(select.value);
+    picks[k] = i;
     if (mode === "study") drafts.set(item.id, picks);
-    else if (picks.some(Number.isInteger)) answers.set(item.id, picks);
-    else answers.delete(item.id);
+    else answers.set(item.id, picks);
     render();
-    el.question.querySelector(`select[data-blank="${k}"]`)?.focus();
+    el.question.querySelector(`[data-blank-toggle="${k}"]`)?.focus();
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.(".blank-dd")) closeBlankMenus();
+  });
+
+  app.addEventListener("keydown", (e) => {
+    const dd = e.target.closest?.(".blank-dd");
+    if (!dd) return;
+    const opts = [...dd.querySelectorAll(".blank-opt")];
+    const at = opts.indexOf(document.activeElement);
+    if (e.target.matches(".blank-btn")) {
+      if (["ArrowDown", "ArrowUp"].includes(e.key) && !dd.classList.contains("is-open")) {
+        e.preventDefault();
+        closeBlankMenus();
+        openBlankMenu(dd);
+      }
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = (at + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length;
+      opts[next].focus();
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      opts[e.key === "Home" ? 0 : opts.length - 1].focus();
+    } else if (e.key === "Tab") {
+      closeBlankMenus();
+    }
+    if (e.key === "Escape" && dd.classList.contains("is-open")) {
+      e.stopPropagation();
+      closeBlankMenus();
+      dd.querySelector(".blank-btn").focus();
+    }
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1227,7 +1324,7 @@
       app.querySelector('[data-action="check-answer"]:not(:disabled)')?.click();
       return;
     }
-    if (e.target.closest?.("select, input, textarea")) return; // keys belong to the dropdown or box
+    if (e.target.closest?.("select, input, textarea, .blank-dd")) return; // keys belong to the dropdown or box
     if (e.key === "ArrowRight") go(current + 1);
     if (e.key === "ArrowLeft") go(current - 1);
     const n = Number(e.key);

@@ -17,8 +17,8 @@
         </button>
         <div class="support-head">
           <span class="support-icon">${cupIcon}</span>
-          <h2 id="support-title">Buy me a coffee</h2>
-          <p>If this question bank helps your ATPL study, you can support it via PromptPay. Thank you!</p>
+          <h2 id="support-title">Pay for PoF</h2>
+          <p>ช่วยน้องนิกหาตังไปสอบซ่อม PoF หน่อยงับ</p>
         </div>
         <div class="support-qr">
           <img alt="PromptPay QR code" hidden>
@@ -67,7 +67,7 @@
   }
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".bmc-btn")) return;
+    if (!e.target.closest(".bmc-btn, [data-donate]")) return;
     e.preventDefault();
     open();
   });
