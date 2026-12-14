@@ -4124,6 +4124,156 @@ a {
 
 
 
+/* ---------- Admin: CAAT results tools and PDF export ---------- */
+
+.results-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.results-head h2 {
+  margin: 0;
+}
+
+.results-tools {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.admin-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.85rem;
+  border: 1.5px solid #d5dbe6;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.admin-tool-btn:hover:not(:disabled) {
+  border-color: var(--sky-500);
+  color: var(--sky-500);
+}
+
+.admin-tool-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.results-print {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  body.printing-results > * {
+    display: none !important;
+  }
+
+  body.printing-results > main,
+  body.printing-results > main > .container,
+  body.printing-results [data-results-section] {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: none !important;
+  }
+
+  body.printing-results > main > .container > :not([data-results-section]),
+  body.printing-results [data-results-section] > :not(.results-print) {
+    display: none !important;
+  }
+
+  body.printing-results .results-print {
+    display: block;
+    color: #000;
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .results-print h1 {
+    margin: 0 0 2mm;
+    font-size: 16pt;
+  }
+
+  .results-print .print-meta {
+    margin: 0 0 4mm;
+    color: #555;
+    font-size: 9pt;
+  }
+
+  .results-print table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8pt;
+  }
+
+  .results-print th,
+  .results-print td {
+    padding: 1.5mm 1.2mm;
+    border: 0.5pt solid #999;
+    text-align: center;
+    vertical-align: middle;
+  }
+
+  .results-print th {
+    background: #eef1f6;
+  }
+
+  .results-print th small,
+  .results-print td small {
+    display: block;
+    color: #555;
+    font-size: 6pt;
+    font-weight: 400;
+  }
+
+  .results-print td.who {
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .results-print td.is-pass {
+    background: #dcfce7;
+    color: #166534;
+    font-weight: 600;
+  }
+
+  .results-print td.is-fail {
+    background: #fee2e2;
+    color: #991b1b;
+    font-weight: 600;
+  }
+
+  .results-print td.total {
+    font-weight: 700;
+  }
+
+  .results-print tr {
+    break-inside: avoid;
+  }
+
+  .results-print thead {
+    display: table-header-group;
+  }
+}
+
 /* ---------- Question search (subject start page) ---------- */
 
 .search-box {

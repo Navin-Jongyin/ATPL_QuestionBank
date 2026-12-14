@@ -199,6 +199,65 @@ $("[data-results-body]").addEventListener("change", (e) => {
   run(() => saveResult(id, code, select.value), `${who} ${code}: ${label}.`);
 });
 
+// Refresh: reload the student list and everyone's results from Firestore.
+$("[data-results-refresh]").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  message("Refreshing results…");
+  try {
+    await loadStudents();
+    await loadResults();
+    render();
+    message(`Results refreshed at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`);
+  } catch (err) {
+    console.error(err);
+    message(`Could not refresh: ${err.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// Export PDF: build a plain printable table and open the print dialog, where
+// "Save as PDF" (or "Print to PDF") makes the file.
+function buildResultsPrint() {
+  const subjects = window.ATPL_CAAT_SUBJECTS;
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const label = { pass: "Passed", fail: "Failed" };
+  const rows = students
+    .map((s) => {
+      const mine = results[s.id] ?? {};
+      const cells = subjects
+        .map(({ code }) => {
+          const v = mine[code] ?? "";
+          const date = v === "fail" ? (plans[s.id] ?? {})[code]?.date : "";
+          return `<td class="${v ? `is-${v}` : ""}">${v ? label[v] : "–"}${date ? `<small>retake ${esc(date)}</small>` : ""}</td>`;
+        })
+        .join("");
+      const passed = subjects.filter((x) => mine[x.code] === "pass").length;
+      return `<tr><td class="who"><strong>${esc(s.name || s.id)}</strong><small>${esc(s.id)}</small></td>${cells}<td class="total">${passed}/${subjects.length}</td></tr>`;
+    })
+    .join("");
+  const now = new Date().toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  $("[data-results-print]").innerHTML = `
+    <h1>AP134 &middot; CAAT results</h1>
+    <p class="print-meta">${students.length} students &middot; exported ${esc(now)}</p>
+    <table>
+      <thead><tr><th>Student</th>${subjects.map((s) => `<th>${esc(s.code)}<small>${esc(s.name)}</small></th>`).join("")}<th>Passed</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+$("[data-results-pdf]").addEventListener("click", () => {
+  buildResultsPrint();
+  document.body.classList.add("printing-results");
+  const done = () => {
+    document.body.classList.remove("printing-results");
+    window.removeEventListener("afterprint", done);
+  };
+  window.addEventListener("afterprint", done);
+  window.print();
+});
+
 // Sort by the number in the ID (AS0044, AJ0045, ... WT0067), then by the ID.
 const idNumber = (id) => Number(id.match(/\d+/)?.[0] ?? Infinity);
 const byNumber = (a, b) => idNumber(a.id) - idNumber(b.id) || a.id.localeCompare(b.id);

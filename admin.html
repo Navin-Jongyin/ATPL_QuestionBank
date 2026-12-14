@@ -65,7 +65,19 @@
       </div>
 
       <section class="admin-card admin-wide" data-results-section hidden>
-        <h2>CAAT results</h2>
+        <div class="results-head">
+          <h2>CAAT results</h2>
+          <div class="results-tools">
+            <button type="button" class="admin-tool-btn" data-results-refresh>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+              Refresh
+            </button>
+            <button type="button" class="admin-tool-btn" data-results-pdf>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15l3 3 3-3"/></svg>
+              Export PDF
+            </button>
+          </div>
+        </div>
         <p class="admin-hint">Students report their own results and retake plans on the CAAT results page. You can correct them here: changes save straight away.</p>
         <div class="admin-scroll">
           <table class="admin-table results-table">
@@ -73,6 +85,7 @@
             <tbody data-results-body></tbody>
           </table>
         </div>
+        <div class="results-print" data-results-print></div>
       </section>
 
       <div class="admin-grid">
