@@ -3399,7 +3399,7 @@ a {
   max-width: 260px;
   padding: 0.8rem 1rem;
   border: 1.5px solid var(--exam-line);
-  border-radius: 14px;
+  border-radius: 6px;
   background: #fff;
   color: var(--exam-ink);
   font: inherit;
