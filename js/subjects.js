@@ -10,6 +10,7 @@
   window.ATPL_SUBJECTS = [
     { code: "010", name: "Air Law" },
     { code: "022", name: "Instrumentation" },
+    { code: "040", name: "Human Performance" },
     { code: "081", name: "Principles of Flight" },
   ];
 

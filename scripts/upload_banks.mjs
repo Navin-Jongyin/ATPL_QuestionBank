@@ -21,6 +21,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BANKS = {
   "010": "data/010_air_law_question_bank.json",
   "022": "data/022_instrumentation_question_bank.json",
+  "040": "data/040_human_performance_question_bank.json",
   "081": "data/081_principle_of_flight_question_bank.json",
 };
 
