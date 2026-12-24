@@ -267,12 +267,24 @@ async function loadStudents() {
   students = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byNumber);
 }
 
+// Shown as a toast at the bottom right that says only "Success" or "Failed";
+// the full text is in its tooltip and, for failures, the console. Success
+// fades after a few seconds; Failed stays until clicked. Progress ("Saving…")
+// is not shown.
+let messageTimer = 0;
 function message(text, isError = false) {
   const box = $("[data-admin-msg]");
-  box.textContent = text;
+  clearTimeout(messageTimer);
+  const show = Boolean(text) && !text.endsWith("…");
+  box.hidden = !show;
+  if (!show) return;
+  if (isError) console.warn(text);
+  box.textContent = isError ? "Failed" : "Success";
+  box.title = text;
   box.className = `admin-msg${isError ? " is-error" : ""}`;
-  box.hidden = !text;
+  if (!isError) messageTimer = setTimeout(() => (box.hidden = true), 4000);
 }
+$("[data-admin-msg]").addEventListener("click", () => message(""));
 
 function render() {
   $("[data-admin-locked]").hidden = Boolean(key);
@@ -387,12 +399,6 @@ $("[data-subject-locks]").addEventListener("submit", (e) => {
     await saveExamSizes(code, size);
     delete sizeDrafts[code];
   }, `${code} ${name}: Exam Mode now has ${size} questions.`);
-});
-
-$("[data-unlock]").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const value = e.target.adminKey.value.trim();
-  if (value) unlock(value);
 });
 
 $("[data-add]").addEventListener("submit", async (e) => {

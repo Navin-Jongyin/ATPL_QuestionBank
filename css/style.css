@@ -3614,16 +3614,38 @@ a {
 }
 
 .admin-msg {
-  margin: 0 0 1.25rem;
-  padding: 0.7rem 1rem;
-  border-radius: 10px;
-  background: var(--sky-100);
-  color: var(--navy-800);
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 1000;
+  max-width: calc(100vw - 2.5rem);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--success);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(15, 30, 60, 0.18);
+  cursor: pointer;
+  animation: admin-toast-in 0.2s ease-out;
+}
+
+.admin-msg[hidden] {
+  display: none;
+}
+
+@keyframes admin-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
 }
 
 .admin-msg.is-error {
-  background: var(--danger-bg);
-  color: var(--danger);
+  background: var(--danger);
+  color: #fff;
 }
 
 /* Subject locked by an admin */

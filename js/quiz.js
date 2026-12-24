@@ -897,9 +897,10 @@
   }
 
   // ---------- Ranking: fastest time used to score RANK_PASS% or more in Study Mode with every topic ----------
-  const RANK_PASS = 95; // minimum score (%) for a session to be ranked
+  // Minimum score (%) for a session to be ranked; some subjects ask for more than the default.
+  const RANK_PASS = { "040": 100 }[code] ?? 95;
   // Stored at qbank/<access key>/rankings/<subject>/entries/<student ID>:
-  //   name, seconds (time used), total (questions in the exam), at (ms timestamp)
+  //   name, seconds (time used), total (questions in the exam), at (ms timestamp), pct (score)
   // Each student keeps only their best (fastest) time. A session counts only when it
   // covers the whole bank (all topics) and every question is answered correctly.
   const RANK_LIMIT = 10;
@@ -936,9 +937,11 @@
           seconds: intField(d.fields?.seconds),
           total: intField(d.fields?.total),
           at: intField(d.fields?.at),
+          // Entries saved before the score was stored count as the old 95% minimum.
+          pct: d.fields?.pct ? intField(d.fields.pct) : 95,
         }))
-        // Only times for the current bank size are compared.
-        .filter((r) => r.total === rankTotal() && r.seconds > 0)
+        // Only times for the current bank size that meet this subject's minimum score are compared.
+        .filter((r) => r.total === rankTotal() && r.seconds > 0 && r.pct >= RANK_PASS)
         .sort((a, b) => a.seconds - b.seconds || a.at - b.at);
     } catch {
       ranking = "error";
@@ -992,6 +995,7 @@
           seconds: { integerValue: String(seconds) },
           total: { integerValue: String(rankTotal()) },
           at: { integerValue: String(Date.now()) },
+          pct: { integerValue: String(pct) },
         },
       };
       const res = await fetch(rankUrl(userId), {
