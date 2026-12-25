@@ -1,6 +1,6 @@
 // Admin page: list, add, change and delete students in Firestore.
 // Every change is allowed by firestore.rules only with the admin key.
-import { db, sha256Hex, sealSecret } from "./firebase.js";
+import { db, sha256Hex, sealSecret, adminKeys } from "./firebase.js";
 import {
   collection, deleteField, doc, getDoc, getDocs, serverTimestamp, writeBatch,
 } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore-lite.js";
@@ -479,5 +479,17 @@ $("[data-students]").addEventListener("click", (e) => {
   }, `${s.id} was deleted.`);
 });
 
-if (key) unlock(key);
-else render();
+// Admins get the keys from the database by their role; no key to type.
+(async () => {
+  if (!key) {
+    try {
+      const keys = await adminKeys();
+      if (keys.accessKey) localStorage.setItem("atpl-access-key", keys.accessKey);
+      key = keys.adminKey;
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  if (key) unlock(key);
+  else render();
+})();

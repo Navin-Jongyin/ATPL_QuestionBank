@@ -56,6 +56,16 @@ async function openSecret(box, password) {
   }
 }
 
+// For accounts with role "admin": the admin key (config/admin) and the student
+// access key (vault/<admin key>/meta/access), read from the database.
+export async function adminKeys() {
+  const admin = await getDoc(doc(db, "config", "admin"));
+  const adminKey = admin.exists() ? admin.data().key : null;
+  if (!adminKey) return { adminKey: null, accessKey: null };
+  const access = await getDoc(doc(db, "vault", adminKey, "meta", "access"));
+  return { adminKey, accessKey: access.exists() ? access.data().key : null };
+}
+
 // Returns { id, name, role, accessKey, adminKey } if the ID and password match
 // a student, otherwise null. A key is null if the record has no box for it.
 export async function checkLogin(id, password) {
@@ -63,8 +73,7 @@ export async function checkLogin(id, password) {
   if (!snap.exists()) return null;
   const { name, salt, passwordHash, role, adminKeyBox, accessKeyBox } = snap.data();
   if ((await sha256Hex(salt + password)) !== passwordHash) return null;
-  const isAdmin = role === "admin";
+  if (role === "admin") return { id, name, role, ...(await adminKeys()) }; // no key needed: the role decides
   const accessKey = accessKeyBox ? await openSecret(accessKeyBox, password) : null;
-  const adminKey = isAdmin && adminKeyBox ? await openSecret(adminKeyBox, password) : null;
-  return { id, name, role: role || "user", accessKey, adminKey };
+  return { id, name, role: role || "user", accessKey, adminKey: null };
 }

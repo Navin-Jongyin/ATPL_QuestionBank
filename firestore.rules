@@ -100,7 +100,14 @@ service cloud.firestore {
       allow read, write: if key == adminKey();
     }
 
-    // Everything else, including config/admin, is closed.
+    // The admin key is readable so that accounts with role "admin" get the admin
+    // page without typing a key. The site checks the role in the browser only:
+    // anyone who reads this key can make admin changes and read the question banks.
+    match /config/admin {
+      allow get: if true;
+    }
+
+    // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;
     }
