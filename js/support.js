@@ -17,7 +17,7 @@
         </button>
         <div class="support-head">
           <span class="support-icon">${cupIcon}</span>
-          <h2 id="support-title">Pay for PoF</h2>
+          <h2 id="support-title">Buy Me a Coffee</h2>
           <p>ช่วยน้องนิกหาตังไปสอบซ่อม PoF หน่อยงับ</p>
         </div>
         <div class="support-qr">
