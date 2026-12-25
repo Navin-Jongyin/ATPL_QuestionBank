@@ -6,3 +6,5 @@ data/admin_key.txt
 # (node scripts/upload_banks.mjs). Never publish them with the site.
 data/*.json
 images/022/
+.DS_Store
+__pycache__/
