@@ -122,6 +122,9 @@
       quick: q.explanation_quick ?? "",
       topic: q.topic || code,
       topicName: q.topicName || title,
+      // Area within the topic (e.g. 040-01-03). Banks without areas use the topic itself.
+      area: q.subtopic || q.topic || code,
+      areaName: q.subtopicName || q.topicName || title,
       difficulty: q.difficulty ?? "",
       image: q.image ?? "", // embedded as a data: URL by scripts/upload_banks.mjs
     }));
@@ -136,13 +139,23 @@
     }
   }
 
+  // Topics, each with its areas. Topic selection is stored per area.
   const topics = [];
   bank.forEach((item, i) => {
     let t = topics.find((x) => x.code === item.topic);
-    if (!t) topics.push((t = { code: item.topic, name: item.topicName, items: [] }));
+    if (!t) topics.push((t = { code: item.topic, name: item.topicName, items: [], areas: [] }));
     t.items.push(i);
+    let a = t.areas.find((x) => x.code === item.area);
+    if (!a) t.areas.push((a = { code: item.area, name: item.areaName, items: [] }));
+    a.items.push(i);
   });
   topics.sort((a, b) => a.code.localeCompare(b.code));
+  topics.forEach((t) => {
+    t.areas.sort((a, b) => a.code.localeCompare(b.code));
+    t.hasAreas = !(t.areas.length === 1 && t.areas[0].code === t.code);
+  });
+  const allAreas = topics.flatMap((t) => t.areas.map((a) => a.code));
+  const expanded = new Set(); // topics whose areas are shown
 
   const storeKey = `atpl-qbank:${code || title}`;
   const store = (() => {
@@ -200,9 +213,13 @@
     store.history[item.id] = isRight(item, choice) ? 1 : 0;
   };
 
-  const validTopics = new Set(topics.map((t) => t.code));
-  let selected = new Set((store.selected ?? [...validTopics]).filter((c) => validTopics.has(c)));
-  if (!selected.size) selected = new Set(validTopics);
+  // Saved selections may name a whole topic (from before areas): that means all its areas.
+  const validAreas = new Set(allAreas);
+  let selected = new Set(
+    (store.selected ?? allAreas).flatMap((c) => topics.find((t) => t.code === c)?.areas.map((a) => a.code) ?? [c])
+      .filter((c) => validAreas.has(c))
+  );
+  if (!selected.size) selected = new Set(allAreas);
   const prefs = Object.assign({ mode: "study", filter: "all" }, store.prefs);
   delete prefs.shuffle; // question order is always random now
   if (prefs.mode === "mock" && !mockBank.length) prefs.mode = "study";
@@ -216,7 +233,7 @@
   const pool = (forMode = prefs.mode) => {
     if (forMode === "mock") return mockBank.map((_, i) => i);
     if (forMode === "exam") return bank.map((_, i) => i);
-    return bank.map((_, i) => i).filter((i) => selected.has(bank[i].topic) && matchesFilter(bank[i]));
+    return bank.map((_, i) => i).filter((i) => selected.has(bank[i].area) && matchesFilter(bank[i]));
   };
   const examSizeFor = (n) => Math.min(EXAM_SIZE, n);
   const examSecondsFor = (n) => Math.max(1, Math.round((SECONDS_PER_QUESTION * n) / 60)) * 60;
@@ -782,7 +799,7 @@
           <article class="rv-item rv-${state}">
             <div class="rv-head">
               <span class="rv-num">${pos + 1}</span>
-              <span class="rv-topic">${escapeHtml(item.topic ? `${item.topic} · ${item.topicName}` : title)}</span>
+              <span class="rv-topic">${escapeHtml(item.topic ? `${item.area} · ${item.areaName}` : title)}</span>
               <span class="rv-status">${statusText[state]}</span>
             </div>
             ${item.blanks
@@ -1087,7 +1104,7 @@
           <summary>
             <span class="search-head">
               <span class="search-num">N° ${escapeHtml(item.id)}</span>
-              <span class="search-topic">${escapeHtml([paper, item.topic ? `${item.topic} · ${item.topicName}` : ""].filter(Boolean).join(" · "))}</span>
+              <span class="search-topic">${escapeHtml([paper, item.topic ? `${item.area} · ${item.areaName}` : ""].filter(Boolean).join(" · "))}</span>
             </span>
             <span class="search-q">${item.blanks ? highlight(item.text.replaceAll("___", "_____"), words) : highlight(item.text, words)}</span>
           </summary>
@@ -1105,7 +1122,7 @@
 
   function renderDashboard() {
     const history = store.history;
-    const inTopics = bank.filter((b) => selected.has(b.topic));
+    const inTopics = bank.filter((b) => selected.has(b.area));
     const seen = bank.filter((b) => b.id in history);
     const right = seen.filter((b) => history[b.id] === 1).length;
     const mastery = Math.round((right / bank.length) * 100);
@@ -1116,20 +1133,37 @@
       <div><span>Mastered</span><strong class="accent">${mastery}%</strong><small>${right} correct</small></div>
       <div><span>Last exam</span><strong class="${last ? (last.passed ? "good" : "bad") : ""}">${last ? `${last.pct}%` : "&ndash;"}</strong><small>${last ? (last.passed ? "Passed" : "Not passed") : "No exam yet"}</small></div>`;
 
+    // One row: a topic (data-topic) or one of its areas (data-area).
+    const row = (kind, code, name, items, state, extra = "") => {
+      const done = items.filter((i) => history[bank[i].id] === 1).length;
+      const wrong = items.filter((i) => history[bank[i].id] === 0).length;
+      const pct = Math.round((done / items.length) * 100);
+      const on = state === "on";
+      return `<button type="button" class="topic-card${kind === "area" ? " area-card" : ""}${on ? " is-on" : ""}${state === "partial" ? " is-partial" : ""}" data-${kind}="${escapeHtml(code)}" aria-pressed="${state === "partial" ? "mixed" : on}">
+          <span class="topic-check" aria-hidden="true"></span>
+          <span class="topic-code">${escapeHtml(code)}</span>
+          <span class="topic-name">${escapeHtml(name)}</span>
+          ${wrong ? `<span class="topic-wrong">${wrong} wrong</span>` : ""}
+          <span class="topic-bar" title="${pct}% mastered"><span style="width:${pct}%"></span></span>
+          <span class="topic-count">${extra || `${items.length} Qs`}</span>
+        </button>`;
+    };
     el.topicGrid.innerHTML = topics
       .map((t) => {
-        const on = selected.has(t.code);
-        const done = t.items.filter((i) => history[bank[i].id] === 1).length;
-        const wrong = t.items.filter((i) => history[bank[i].id] === 0).length;
-        const pct = Math.round((done / t.items.length) * 100);
-        return `<button type="button" class="topic-card${on ? " is-on" : ""}" data-topic="${escapeHtml(t.code)}" aria-pressed="${on}">
-            <span class="topic-check" aria-hidden="true"></span>
-            <span class="topic-code">${escapeHtml(t.code)}</span>
-            <span class="topic-name">${escapeHtml(t.name)}</span>
-            ${wrong ? `<span class="topic-wrong">${wrong} wrong</span>` : ""}
-            <span class="topic-bar" title="${pct}% mastered"><span style="width:${pct}%"></span></span>
-            <span class="topic-count">${t.items.length} Qs</span>
-          </button>`;
+        const picked = t.areas.filter((a) => selected.has(a.code));
+        const qs = picked.reduce((n, a) => n + a.items.length, 0);
+        const state = picked.length === t.areas.length ? "on" : picked.length ? "partial" : "off";
+        if (!t.hasAreas) return row("topic", t.code, t.name, t.items, state);
+        const open = expanded.has(t.code);
+        return `<div class="topic-group${open ? " is-open" : ""}">
+            <div class="topic-row">
+              ${row("topic", t.code, t.name, t.items, state, `${qs} / ${t.items.length}`)}
+              <button type="button" class="topic-expand" data-expand="${escapeHtml(t.code)}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} areas of ${escapeHtml(t.code)}"></button>
+            </div>
+            ${open ? `<div class="area-list">${t.areas
+              .map((a) => row("area", a.code, a.name, a.items, selected.has(a.code) ? "on" : "off"))
+              .join("")}</div>` : ""}
+          </div>`;
       })
       .join("");
 
@@ -1160,7 +1194,7 @@
         ? `Random from all topics · ${examSecondsFor(count) / 60} min · pass mark ${PASS_MARK}%`
         : prefs.mode === "mock"
           ? `Fixed paper · ${examSecondsFor(count) / 60} min · pass mark ${PASS_MARK}%`
-          : `${selected.size} topic${selected.size === 1 ? "" : "s"} · no time limit`;
+          : `${plural(topics.filter((t) => t.areas.some((a) => selected.has(a.code))).length, "topic")} · no time limit`;
     el.startBtn.textContent = prefs.mode === "exam" ? "Start exam" : prefs.mode === "mock" ? "Start mock exam" : "Start studying";
     el.startBtn.disabled = n === 0;
   }
@@ -1209,7 +1243,7 @@
     el.figure.hidden = !q().image;
     if (q().image) el.figure.src = q().image;
     else el.figure.removeAttribute("src");
-    el.topicLabel.textContent = q().topic ? `${q().topic} · ${q().topicName}` : `${code} · ${title}`;
+    el.topicLabel.textContent = q().topic ? `${q().area} · ${q().areaName}` : `${code} · ${title}`;
     el.diffChip.textContent = q().difficulty;
     el.diffChip.dataset.level = q().difficulty.toLowerCase();
     el.diffChip.hidden = !q().difficulty;
@@ -1330,7 +1364,7 @@
       return;
     }
 
-    const target = e.target.closest("[data-pick-mode], [data-filter], [data-review-filter], [data-option], [data-action], [data-goto], [data-topic]");
+    const target = e.target.closest("[data-pick-mode], [data-filter], [data-review-filter], [data-option], [data-action], [data-goto], [data-topic], [data-area], [data-expand]");
     if (!target) return;
 
     if (target.closest(".lockable.is-locked")) return;
@@ -1341,9 +1375,17 @@
       return;
     }
 
-    if (target.dataset.topic !== undefined) {
-      const topic = target.dataset.topic;
-      selected.has(topic) ? selected.delete(topic) : selected.add(topic);
+    if (target.dataset.expand !== undefined) {
+      const topic = target.dataset.expand;
+      expanded.has(topic) ? expanded.delete(topic) : expanded.add(topic);
+      renderDashboard();
+    } else if (target.dataset.topic !== undefined || target.dataset.area !== undefined) {
+      // A topic turns all its areas on, or off when they are all on already.
+      const codes = target.dataset.area !== undefined
+        ? [target.dataset.area]
+        : topics.find((t) => t.code === target.dataset.topic).areas.map((a) => a.code);
+      const allOn = codes.every((c) => selected.has(c));
+      codes.forEach((c) => (allOn ? selected.delete(c) : selected.add(c)));
       store.selected = [...selected];
       saveStore();
       renderDashboard();
@@ -1442,7 +1484,7 @@
         case "start": begin(prefs.mode); break;
         case "topics-all":
         case "topics-none":
-          selected = new Set(target.dataset.action === "topics-all" ? topics.map((t) => t.code) : []);
+          selected = new Set(target.dataset.action === "topics-all" ? allAreas : []);
           store.selected = [...selected];
           saveStore();
           renderDashboard();

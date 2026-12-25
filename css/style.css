@@ -2243,9 +2243,86 @@ a {
   text-align: right;
 }
 
+/* Topics with areas (e.g. 040-01-03): a topic row with an arrow that shows its areas. */
+.topic-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.topic-row {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.topic-row .topic-card {
+  flex: 1;
+}
+
+.topic-row .topic-count {
+  width: 4.2rem;
+}
+
+.topic-expand {
+  flex: none;
+  width: 2.4rem;
+  border: 1px solid var(--exam-line);
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.topic-expand:hover {
+  border-color: color-mix(in srgb, var(--exam-accent) 45%, var(--exam-line));
+}
+
+.topic-expand::before {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: -3px auto 0;
+  border-right: 2px solid var(--exam-muted);
+  border-bottom: 2px solid var(--exam-muted);
+  transform: rotate(45deg);
+  transition: transform 0.2s;
+}
+
+.topic-group.is-open .topic-expand::before {
+  margin-top: 3px;
+  transform: rotate(-135deg);
+}
+
+.topic-card.is-partial .topic-check {
+  border-color: var(--exam-accent);
+  background: var(--exam-accent);
+}
+
+.topic-card.is-partial .topic-check::after {
+  content: "\2013";
+}
+
+.area-list {
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1.5rem;
+}
+
+.area-card .topic-code {
+  width: 4.6rem;
+}
+
+.area-card .topic-name {
+  font-weight: 500;
+}
+
 @media (max-width: 480px) {
   .topic-bar {
     display: none;
+  }
+
+  .area-list {
+    padding-left: 0.75rem;
   }
 }
 
